@@ -1,7 +1,16 @@
 import type { Metadata } from 'next';
+import { Inter } from 'next/font/google';
 import './globals.css';
 import { AuthProvider } from '@/components/AuthProvider';
 import { FloatingThemeToggle, THEME_INIT_SCRIPT } from '@/components/ThemeToggle';
+
+// Self-hosted by next/font (no request to Google at runtime). Exposed as --font-inter; globals.css
+// points the app font (--sans / --heading) and Tailwind's font-sans at it.
+const inter = Inter({
+  subsets: ['latin'],
+  display: 'swap',
+  variable: '--font-inter',
+});
 
 export const metadata: Metadata = {
   title: 'Spinco Incentive Portal',
@@ -18,7 +27,7 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     // data-theme is rewritten by THEME_INIT_SCRIPT before first paint, hence suppressHydrationWarning.
-    <html lang="en" className="scroll-smooth" data-theme="light" suppressHydrationWarning>
+    <html lang="en" className={`${inter.variable} scroll-smooth`} data-theme="light" suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
       </head>

@@ -14,6 +14,7 @@ import EmptyState from '@/components/ui/EmptyState';
 import { SkeletonBlock } from '@/components/ui/Skeleton';
 import UserAvatar from '@/components/ui/UserAvatar';
 import { Icon, icons } from '@/components/dashboard/nav';
+import UsersOverview from '@/components/dashboard/UsersOverview';
 
 type SortKey = 'name' | 'role' | 'createdAt';
 type SortDir = 'asc' | 'desc';
@@ -118,7 +119,7 @@ export default function UsersClient() {
     <PageContainer>
       <PageHeader
         title="Users"
-        description="Everyone with access to the portal."
+        description="Everyone with access to the portal, at a glance."
         actions={
           <Link href="/dashboard/create-user" className={buttonClasses({ className: 'bg-orange-600! text-white! hover:bg-orange-700!' })}>
             {icons.userPlus}
@@ -127,6 +128,41 @@ export default function UsersClient() {
         }
       />
 
+      {/* These were the sidebar's Users dropdown; they now live on the page. */}
+      <nav aria-label="Users sections" className="flex flex-wrap items-center gap-1 p-1 mb-6 rounded-xl bg-gray-100 border border-gray-200 w-fit">
+        {[
+          { label: 'All Users', value: 'all', icon: icons.users },
+          { label: 'Customers', value: 'customer', icon: icons.customers },
+        ].map((tab) => {
+          const active = filter === tab.value;
+          return (
+            <button
+              key={tab.value}
+              type="button"
+              onClick={() => handleFilterChange(tab.value)}
+              aria-pressed={active}
+              className={`inline-flex items-center gap-2 h-9 px-3 rounded-lg text-sm font-medium border-0 cursor-pointer transition-colors ${
+                active ? 'bg-white text-orange-700 shadow-card ring-1 ring-inset ring-orange-200' : 'bg-transparent text-gray-600 hover:text-gray-900'
+              }`}
+            >
+              <span className={active ? 'text-orange-600' : 'text-gray-400'}>{tab.icon}</span>
+              {tab.label}
+              <span className="text-xs tabular-nums text-gray-400">{status === 'ready' ? roleCounts[tab.value] ?? 0 : '–'}</span>
+            </button>
+          );
+        })}
+        <Link
+          href="/dashboard/create-user"
+          className="inline-flex items-center gap-2 h-9 px-3 rounded-lg text-sm font-medium no-underline text-gray-600 hover:text-gray-900 transition-colors"
+        >
+          <span className="text-gray-400">{icons.userPlus}</span>
+          Create User
+        </Link>
+      </nav>
+
+      <UsersOverview users={status === 'ready' ? users : status === 'error' ? [] : null} />
+
+      <h2 className="text-lg! font-semibold text-gray-900! mb-3! tracking-normal!">All accounts</h2>
       <div className="flex flex-col sm:flex-row gap-3 mb-4">
         <label className="relative flex-1 sm:max-w-sm">
           <span className="sr-only">Search users</span>

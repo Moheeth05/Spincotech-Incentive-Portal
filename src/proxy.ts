@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { COOKIE_NAME } from '@/lib/auth';
 import { verifySessionEdge } from '@/lib/auth-edge';
+import { canManageInvoices } from '@/lib/roles';
 
 // Pages a logged-out visitor may open. Everything else sends them to /login.
 const GUEST_ONLY_PATHS = ['/login', '/register', '/forgot-password', '/verify-otp'];
@@ -29,7 +30,9 @@ export async function proxy(req: NextRequest) {
     return NextResponse.redirect(new URL(pathname === '/' ? '/dashboard' : '/dashboard/profile', req.url));
   }
 
-  if (session.role !== 'superAdmin' && pathname.startsWith('/dashboard') && !NON_SUPER_ADMIN_PATHS.includes(pathname)) {
+  // Invoice managers (accounts) may also open the uploaded-sheets page.
+  const allowed = canManageInvoices(session.role) ? [...NON_SUPER_ADMIN_PATHS, '/dashboard/sheets'] : NON_SUPER_ADMIN_PATHS;
+  if (session.role !== 'superAdmin' && pathname.startsWith('/dashboard') && !allowed.includes(pathname)) {
     return NextResponse.redirect(new URL('/dashboard', req.url));
   }
 

@@ -14,6 +14,12 @@ export interface IUser extends Document {
   resetCode?: string;
   resetExpiresAt?: Date;
   resetAttempts?: number;
+  // One-time code confirming a sensitive action (e.g. deleting an uploaded sheet), bound to its target.
+  actionCodeHash?: string;
+  actionTarget?: string;
+  actionIssuedAt?: Date;
+  actionExpiresAt?: Date;
+  actionAttempts?: number;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -30,6 +36,11 @@ const userSchema = new Schema<IUser>(
     resetCode: { type: String },
     resetExpiresAt: { type: Date },
     resetAttempts: { type: Number, default: 0 },
+    actionCodeHash: { type: String },
+    actionTarget: { type: String },
+    actionIssuedAt: { type: Date },
+    actionExpiresAt: { type: Date },
+    actionAttempts: { type: Number, default: 0 },
   },
   { timestamps: true }
 );
@@ -37,4 +48,8 @@ const userSchema = new Schema<IUser>(
 // Stored in "shopusers", not "users": the shared spinco-dashboard database's "users" collection
 // belongs to the dashboard app and has a unique employeeId index our documents don't populate,
 // so every signup after the first would fail with a duplicate-key error.
+// In dev, hot reload keeps the previously compiled model, which silently drops fields added to the
+// schema since (mongoose strict mode). Re-register it so schema edits apply without a restart.
+if (process.env.NODE_ENV !== 'production' && mongoose.models.User) mongoose.deleteModel('User');
+
 export default (mongoose.models.User as Model<IUser>) || mongoose.model<IUser>('User', userSchema, 'shopusers');

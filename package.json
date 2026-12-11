@@ -11,6 +11,8 @@
     "create-admin": "node --env-file=.env.local scripts/create-superadmin.mjs --admin"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "^3.1189.0",
+    "@aws-sdk/s3-request-presigner": "^3.1189.0",
     "@tailwindcss/typography": "^0.5.20",
     "bcryptjs": "^3.0.3",
     "gsap": "^3.15.0",
@@ -20,7 +22,9 @@
     "next": "16.3.1",
     "nodemailer": "^9.0.5",
     "react": "19.2.8",
-    "react-dom": "19.2.8"
+    "react-dom": "19.2.8",
+    "server-only": "^0.0.1",
+    "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4",

@@ -1,6 +1,7 @@
 import jwt from 'jsonwebtoken';
 import type { NextRequest } from 'next/server';
 import type { UserRole } from '@/models/User';
+import { canManageInvoices, canViewInvoices } from '@/lib/roles';
 
 export const COOKIE_NAME = 'spinco_incentive_session';
 // The session cookie is persistent (survives closing the browser) and expires a fixed 30 days
@@ -74,5 +75,18 @@ export function requireSuperAdmin(req: NextRequest): SessionPayload {
   if (session.role !== 'superAdmin') {
     throw new AuthError('Forbidden', 403);
   }
+  return session;
+}
+
+// Invoice dashboard guards (see INVOICE_*_ROLES in lib/roles.ts).
+export function requireInvoiceViewer(req: NextRequest): SessionPayload {
+  const session = getSession(req);
+  if (!canViewInvoices(session.role)) throw new AuthError('Forbidden', 403);
+  return session;
+}
+
+export function requireInvoiceManager(req: NextRequest): SessionPayload {
+  const session = getSession(req);
+  if (!canManageInvoices(session.role)) throw new AuthError('You do not have permission to upload or delete invoice files.', 403);
   return session;
 }

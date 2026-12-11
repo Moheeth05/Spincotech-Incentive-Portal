@@ -5,16 +5,18 @@ export default function PageHeader({
   title,
   description,
   actions,
+  compact = false,
 }: {
   title: ReactNode;
   description?: ReactNode;
   actions?: ReactNode;
+  compact?: boolean;
 }) {
   return (
-    <div className="flex flex-wrap items-end justify-between gap-4 mb-6">
+    <div className={`flex flex-wrap items-end justify-between ${compact ? 'gap-3 mb-4' : 'gap-4 mb-6'}`}>
       <div className="min-w-0">
-        <h1 className="text-2xl sm:text-[28px] font-semibold text-gray-900! m-0! tracking-tight! leading-tight">{title}</h1>
-        {description && <p className="text-sm text-gray-500 mt-1.5 mb-0">{description}</p>}
+        <h1 className={`${compact ? 'text-xl sm:text-2xl' : 'text-2xl sm:text-[28px]'} font-semibold text-gray-900! m-0! tracking-tight! leading-tight`}>{title}</h1>
+        {description && <p className={`text-sm text-gray-500 mb-0 ${compact ? 'mt-1' : 'mt-1.5'}`}>{description}</p>}
       </div>
       {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
     </div>
@@ -34,6 +36,8 @@ export function InfoBanner({ children }: { children: ReactNode }) {
 }
 
 // Standard page padding + width for dashboard pages.
-export function PageContainer({ children, narrow = false }: { children: ReactNode; narrow?: boolean }) {
+// `wide` uses the full content width with tighter padding, for data-heavy pages such as Invoices.
+export function PageContainer({ children, narrow = false, wide = false }: { children: ReactNode; narrow?: boolean; wide?: boolean }) {
+  if (wide) return <div className="w-full px-3 sm:px-4 lg:px-5 py-4 sm:py-5 text-left">{children}</div>;
   return <div className={`w-full ${narrow ? 'max-w-3xl' : 'max-w-7xl'} mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 text-left`}>{children}</div>;
 }

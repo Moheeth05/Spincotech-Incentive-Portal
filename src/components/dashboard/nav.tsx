@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import type { UserRole } from '@/lib/roles';
+import { canManageInvoices, type UserRole } from '@/lib/roles';
 
 // Navigation shared by the sidebar, the breadcrumbs and the Ctrl+K command palette.
 
@@ -35,6 +35,7 @@ export const icons = {
   sidebar: <Icon><rect x="3" y="3" width="18" height="18" rx="2" /><path d="M9 3v18" /></Icon>,
   menu: <Icon size={22}><path d="M3 6h18M3 12h18M3 18h18" /></Icon>,
   close: <Icon size={22}><path d="M18 6 6 18M6 6l12 12" /></Icon>,
+  sheet: <Icon><rect x="3" y="3" width="18" height="18" rx="2" /><path d="M3 9h18M3 15h18M9 3v18" /></Icon>,
   theme: <Icon><circle cx="12" cy="12" r="9" /><path d="M12 3v18a9 9 0 0 0 0-18Z" fill="currentColor" /></Icon>,
 };
 
@@ -62,29 +63,25 @@ export function isGroup(item: NavItem): item is NavGroup {
 }
 
 const HOME: NavLeaf = { label: 'Dashboard', href: '/dashboard', icon: icons.home };
+const SHEETS: NavLeaf = { label: 'Uploaded Sheets', href: '/dashboard/sheets', icon: icons.sheet };
 const PROFILE: NavLeaf = { label: 'My Profile', href: '/dashboard/profile', icon: icons.user };
 
-const USERS_GROUP: NavGroup = {
-  label: 'Users',
-  icon: icons.users,
-  children: [
-    { label: 'All Users', href: '/dashboard/users', icon: icons.users },
-    { label: 'Customers', href: '/dashboard/users?role=customer', icon: icons.customers },
-    { label: 'Create User', href: '/dashboard/create-user', icon: icons.userPlus },
-  ],
-};
+// Users is a single link; All Users / Customers / Create User are tabs on the Users page itself.
+const USERS: NavLeaf = { label: 'Users', href: '/dashboard/users', icon: icons.users };
 
-// Only superAdmins get the management pages (enforced again in proxy.ts and the API routes).
+// Only superAdmins get user management; invoice managers (superAdmin, accounts) get the sheets page.
+// Both are enforced again in proxy.ts and the API routes.
 export function navForRole(role: UserRole | undefined): NavSection[] {
+  const overview = canManageInvoices(role) ? [HOME, SHEETS] : [HOME];
   if (role === 'superAdmin') {
     return [
-      { title: 'Overview', items: [HOME] },
-      { title: 'Management', items: [USERS_GROUP] },
+      { title: 'Overview', items: overview },
+      { title: 'Management', items: [USERS] },
       { title: 'Account', items: [PROFILE] },
     ];
   }
   return [
-    { title: 'Overview', items: [HOME] },
+    { title: 'Overview', items: overview },
     { title: 'Account', items: [PROFILE] },
   ];
 }
@@ -102,6 +99,7 @@ const CRUMBS: Record<string, { label: string; href?: string }[]> = {
     { label: 'Users', href: '/dashboard/users' },
     { label: 'Create User' },
   ],
+  '/dashboard/sheets': [{ label: 'Dashboard', href: '/dashboard' }, { label: 'Uploaded Sheets' }],
   '/dashboard/profile': [{ label: 'Dashboard', href: '/dashboard' }, { label: 'My Profile' }],
 };
 

@@ -2,7 +2,7 @@
 
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import Link from 'next/link';
-import { usePathname, useRouter, useSearchParams } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import { useAuth } from '@/components/AuthProvider';
 import { roleLabel } from '@/lib/roles';
 import ThemeToggle, { useTheme } from '@/components/ThemeToggle';
@@ -40,16 +40,12 @@ function useSidebarCollapsed() {
 
 function useIsActive() {
   const pathname = usePathname();
-  const searchParams = useSearchParams();
   return (href: string) => {
-    const [path, query] = href.split('?');
+    const path = href.split('?')[0];
     if (path === '/dashboard') return pathname === '/dashboard';
-    const pathMatches = pathname === path || pathname.startsWith(`${path}/`);
-    if (!pathMatches) return false;
-    const role = searchParams.get('role');
-    if (query) return `role=${role}` === query;
-    // "All Users" shouldn't light up while a role filter is applied.
-    return path !== '/dashboard/users' || !role;
+    // Create User is opened from the Users page, so "Users" stays highlighted there too.
+    if (path === '/dashboard/users' && pathname === '/dashboard/create-user') return true;
+    return pathname === path || pathname.startsWith(`${path}/`);
   };
 }
 
@@ -390,9 +386,10 @@ export default function DashboardShell({ children }: { children: ReactNode }) {
           </div>
         </header>
 
-        <main key={pathname} className="animate-page">
+        {/* The root layout already provides <main>; this wrapper only re-keys the page-in animation. */}
+        <div key={pathname} className="animate-page">
           {children}
-        </main>
+        </div>
       </div>
 
       <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} commands={commands} />

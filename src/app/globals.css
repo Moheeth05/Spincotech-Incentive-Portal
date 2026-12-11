@@ -2,6 +2,9 @@
 @plugin '@tailwindcss/typography';
 
 @theme {
+  /* Inter everywhere (loaded in app/layout.tsx). Also drives Tailwind's font-sans and form controls. */
+  --font-sans: var(--font-inter), system-ui, 'Segoe UI', Roboto, sans-serif;
+
   --color-accent: #f29a4e;
   --color-accent-hover: #dc8639;
   --color-accent-subtle: #fdf1e4;
@@ -30,8 +33,8 @@
   --shadow:
     rgba(0, 0, 0, 0.1) 0 10px 15px -3px, rgba(0, 0, 0, 0.05) 0 4px 6px -2px;
 
-  --sans: system-ui, 'Segoe UI', Roboto, sans-serif;
-  --heading: system-ui, 'Segoe UI', Roboto, sans-serif;
+  --sans: var(--font-inter), system-ui, 'Segoe UI', Roboto, sans-serif;
+  --heading: var(--font-inter), system-ui, 'Segoe UI', Roboto, sans-serif;
   --mono: ui-monospace, Consolas, monospace;
 
   font: 18px/145% var(--sans);
@@ -146,28 +149,31 @@ body {
   box-sizing: border-box;
 }
 
-h1,
-h2 {
-  font-family: var(--heading);
-  font-weight: 500;
-}
-
-h1 {
-  line-height: 1.1;
-  letter-spacing: -1.68px;
-  margin: 32px 0;
-  @media (max-width: 1024px) {
-    font-size: 36px;
-    margin: 20px 0;
+/* Heading defaults live in the base layer so Tailwind classes (font-semibold, text-2xl...) on a heading win. */
+@layer base {
+  h1,
+  h2 {
+    font-family: var(--heading);
+    font-weight: 500;
   }
-}
-h2 {
-  font-size: 24px;
-  line-height: 118%;
-  letter-spacing: -0.24px;
-  margin: 0 0 8px;
-  @media (max-width: 1024px) {
-    font-size: 20px;
+
+  h1 {
+    line-height: 1.1;
+    letter-spacing: -1.68px;
+    margin: 32px 0;
+    @media (max-width: 1024px) {
+      font-size: 36px;
+      margin: 20px 0;
+    }
+  }
+  h2 {
+    font-size: 24px;
+    line-height: 118%;
+    letter-spacing: -0.24px;
+    margin: 0 0 8px;
+    @media (max-width: 1024px) {
+      font-size: 20px;
+    }
   }
 }
 

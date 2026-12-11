@@ -45,3 +45,24 @@ export function isCreatableRole(value: unknown): value is CreatableRole {
 export function roleLabel(role: string | undefined | null): string {
   return role && isUserRole(role) ? ROLE_LABELS[role] : role || '';
 }
+
+// ---- Invoice dashboard access --------------------------------------------------------------------
+// Uploading / replacing / deleting invoice sheets and documents.
+export const INVOICE_MANAGER_ROLES = ['superAdmin', 'accounts'] as const satisfies readonly UserRole[];
+// Viewing and downloading. Customers are deliberately excluded: the sheets cover every customer.
+export const INVOICE_VIEWER_ROLES = [
+  'superAdmin',
+  'accounts',
+  'admin',
+  'sales',
+  'regionalSalesManager',
+  'nationalRegionManager',
+] as const satisfies readonly UserRole[];
+
+export function canManageInvoices(role: string | undefined | null): boolean {
+  return !!role && (INVOICE_MANAGER_ROLES as readonly string[]).includes(role);
+}
+
+export function canViewInvoices(role: string | undefined | null): boolean {
+  return !!role && (INVOICE_VIEWER_ROLES as readonly string[]).includes(role);
+}
