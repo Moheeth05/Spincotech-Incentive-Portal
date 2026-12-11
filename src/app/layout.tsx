@@ -1,0 +1,35 @@
+import type { Metadata } from 'next';
+import './globals.css';
+import { AuthProvider } from '@/components/AuthProvider';
+import { FloatingThemeToggle, THEME_INIT_SCRIPT } from '@/components/ThemeToggle';
+
+export const metadata: Metadata = {
+  title: 'Spinco Incentive Portal',
+  description: 'Spinco Incentive Portal',
+  icons: { icon: '/logo.png' },
+  verification: {
+    other: {
+      'norton-safeweb-site-verification':
+        'HEZVTMYHD23CYZELH2EKX0-SR83OFMTQAQEOLYMHPYG32TKB5DUUZESNTIGP2T2-WXJL0P8I07-AO7QQQRH5NWJWVO7VIH-X85T1IY0BO9-S3F5NRHDL4S1QLQ5H2VE2',
+    },
+  },
+};
+
+export default function RootLayout({ children }: { children: React.ReactNode }) {
+  return (
+    // data-theme is rewritten by THEME_INIT_SCRIPT before first paint, hence suppressHydrationWarning.
+    <html lang="en" className="scroll-smooth" data-theme="light" suppressHydrationWarning>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
+      </head>
+      <body>
+        <AuthProvider>
+          <div className="app-shell">
+            <main className="flex-1 flex flex-col">{children}</main>
+          </div>
+          <FloatingThemeToggle />
+        </AuthProvider>
+      </body>
+    </html>
+  );
+}
