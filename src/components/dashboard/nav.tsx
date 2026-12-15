@@ -64,6 +64,7 @@ export function isGroup(item: NavItem): item is NavGroup {
 
 const HOME: NavLeaf = { label: 'Dashboard', href: '/dashboard', icon: icons.home };
 const UPLOADS: NavLeaf = { label: 'Uploads', href: '/dashboard/uploads', icon: icons.sheet };
+const EMPLOYEES: NavLeaf = { label: 'Employee Master', href: '/dashboard/employees', icon: icons.customers };
 const PROFILE: NavLeaf = { label: 'My Profile', href: '/dashboard/profile', icon: icons.user };
 
 // Users is a single link; All Users / Customers / Create User are tabs on the Users page itself.
@@ -72,7 +73,7 @@ const USERS: NavLeaf = { label: 'Users', href: '/dashboard/users', icon: icons.u
 // Only superAdmins get user management; invoice managers (superAdmin, accounts) get the Uploads page.
 // Both are enforced again in proxy.ts and the API routes.
 export function navForRole(role: UserRole | undefined): NavSection[] {
-  const overview = canManageInvoices(role) ? [HOME, UPLOADS] : [HOME];
+  const overview = canManageInvoices(role) ? [HOME, UPLOADS, EMPLOYEES] : [HOME];
   if (role === 'superAdmin') {
     return [
       { title: 'Overview', items: overview },
@@ -100,6 +101,7 @@ const CRUMBS: Record<string, { label: string; href?: string }[]> = {
     { label: 'Create User' },
   ],
   '/dashboard/uploads': [{ label: 'Dashboard', href: '/dashboard' }, { label: 'Uploads' }],
+  '/dashboard/employees': [{ label: 'Dashboard', href: '/dashboard' }, { label: 'Employee Master' }],
   '/dashboard/profile': [{ label: 'Dashboard', href: '/dashboard' }, { label: 'My Profile' }],
 };
 

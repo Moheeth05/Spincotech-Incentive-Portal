@@ -27,11 +27,14 @@ import { isXlsx } from './table';
 import { processSalesRegister } from './sales-register';
 import { processPartMaster } from './part-master';
 import { processArReport } from './ar-report';
+import { processEmployeeMaster } from './employee-master';
+import EmployeeRecord from '@/models/EmployeeRecord';
 
 const PROCESSORS: Record<UploadCategory, (ctx: ProcessContext) => Promise<ProcessResult>> = {
   salesRegister: processSalesRegister,
   partMaster: processPartMaster,
   arReport: processArReport,
+  employeeMaster: processEmployeeMaster,
 };
 
 export const UPLOAD_PREFIX = 'uploads/';
@@ -69,8 +72,12 @@ async function setStatus(id: mongoose.Types.ObjectId, status: UploadStatus, note
   await Upload.updateOne({ _id: id }, { $set: { status, ...extra }, $push: { statusHistory: { status, at: new Date(), ...(note ? { note } : {}) } } }, { session: session ?? undefined });
 }
 
-/** The upload that is currently "in use" for a category + period (or Part Master effective date). */
+/**
+ * The upload that is currently "in use" for a category + period (Sales Register / AR), Part Master
+ * effective date, or the one current Employee Master snapshot.
+ */
 function slotFilter(u: Pick<IUpload, 'category' | 'period' | 'effectiveFrom'>) {
+  if (u.category === 'employeeMaster') return { category: u.category };
   return u.category === 'partMaster' ? { category: u.category, effectiveFrom: u.effectiveFrom } : { category: u.category, period: u.period };
 }
 
@@ -90,7 +97,9 @@ export async function receiveUpload(params: {
 
   let period: string | undefined;
   let effectiveFrom: string | undefined;
-  if (category === 'partMaster') {
+  if (category === 'employeeMaster') {
+    // A full snapshot: no month or date to choose; the newest ready upload is the current master.
+  } else if (category === 'partMaster') {
     if (!params.effectiveFrom || !DATE_KEY_RE.test(params.effectiveFrom)) throw new UploadRequestError('Choose the date this Part Number Master is effective from.');
     effectiveFrom = params.effectiveFrom;
   } else {
@@ -112,13 +121,13 @@ export async function receiveUpload(params: {
   }
 
   let version: number | undefined;
-  if (category === 'partMaster') {
-    const last = await Upload.findOne({ category: 'partMaster', version: { $ne: null } }).sort({ version: -1 }).lean();
+  if (category === 'partMaster' || category === 'employeeMaster') {
+    const last = await Upload.findOne({ category, version: { $ne: null } }).sort({ version: -1 }).lean();
     version = (last?.version ?? 0) + 1;
   }
 
   const _id = new mongoose.Types.ObjectId();
-  const storageKey = `${UPLOAD_PREFIX}${category}/${period ?? effectiveFrom}/${_id}_${safeName(fileName)}.xlsx`;
+  const storageKey = `${UPLOAD_PREFIX}${category}/${period ?? effectiveFrom ?? new Date().toISOString().slice(0, 10)}/${_id}_${safeName(fileName)}.xlsx`;
   await Upload.create({
     _id,
     category,
@@ -224,6 +233,7 @@ export async function processUpload(uploadId: mongoose.Types.ObjectId, bytes: Ui
 async function cleanupRecords(upload: Pick<IUpload, '_id' | 'category'>) {
   if (upload.category === 'salesRegister') await SalesInvoiceLine.deleteMany({ uploadId: upload._id });
   if (upload.category === 'partMaster') await PartMasterItem.deleteMany({ uploadId: upload._id });
+  if (upload.category === 'employeeMaster') await EmployeeRecord.deleteMany({ uploadId: upload._id });
 }
 
 /** Uploads stuck in a processing state (server restarted mid-way) are marked failed. */

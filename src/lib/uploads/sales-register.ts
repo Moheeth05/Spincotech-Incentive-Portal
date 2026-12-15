@@ -88,7 +88,34 @@ export async function processSalesRegister(ctx: ProcessContext): Promise<Process
 
   // 2. Extract typed rows, then the business checks on each row.
   await ctx.setStatus('processing');
-  const sheet = parseInvoiceRows(read);
+  const parsed = parseInvoiceRows(read);
+
+  // Rows with a negative NET VALUE (credit notes / returns) are removed: they are not stored,
+  // not counted in totals and never offered for claims. Their row numbers are kept in the results.
+  const negative = parsed.rows.map((r) => {
+    const net = num(r[IDX['NET VALUE']]);
+    return net != null && net < 0;
+  });
+  const removed: { row: number; net: number }[] = [];
+  parsed.rows.forEach((r, i) => negative[i] && removed.push({ row: parsed.rowNumbers[i], net: r[IDX['NET VALUE']] as number }));
+  const removedRows = new Set(removed.map((x) => x.row));
+  const sheet = {
+    rows: parsed.rows.filter((_, i) => !negative[i]),
+    rowNumbers: parsed.rowNumbers.filter((_, i) => !negative[i]),
+    warnings: parsed.warnings.filter((w) => !removedRows.has(w.row)),
+  };
+  if (sheet.rows.length === 0) {
+    throw new ProcessingFailure('Every row in this sheet has a negative NET VALUE, so nothing is left to use.', {
+      summary: { rows: 0, negativeNetRemoved: removed.length },
+    });
+  }
+  const removedIssues: UploadIssue[] = removed.slice(0, 100).map((x) => ({
+    level: 'warning',
+    row: x.row,
+    column: 'NET VALUE',
+    message: `Removed: negative NET VALUE (${x.net})`,
+  }));
+
   const extra: UploadIssue[] = [];
   const seenRows = new Map<string, number>();
   let duplicateRows = 0;
@@ -147,12 +174,13 @@ export async function processSalesRegister(ctx: ProcessContext): Promise<Process
       gross: Math.round(sum('GROSS') * 100) / 100,
       tax: Math.round(sum('Tax') * 100) / 100,
       netValue: Math.round(sum('NET VALUE') * 100) / 100,
+      negativeNetRemoved: removed.length,
       duplicateRows,
       netMismatch,
       invoicesInOtherMonths: inOtherMonths.length,
       partsNotInMaster,
     },
-    issues: [...fileIssues, ...warnings].slice(0, MAX_STORED_ISSUES),
-    warningCount: warnings.length + inOtherMonths.length,
+    issues: [...removedIssues, ...fileIssues, ...warnings].slice(0, MAX_STORED_ISSUES),
+    warningCount: removed.length + warnings.length + inOtherMonths.length,
   };
 }

@@ -31,7 +31,7 @@ export async function proxy(req: NextRequest) {
   }
 
   // Invoice managers (accounts) may also open the Uploads page (old /dashboard/sheets redirects there).
-  const allowed = canManageInvoices(session.role) ? [...NON_SUPER_ADMIN_PATHS, '/dashboard/uploads', '/dashboard/sheets'] : NON_SUPER_ADMIN_PATHS;
+  const allowed = canManageInvoices(session.role) ? [...NON_SUPER_ADMIN_PATHS, '/dashboard/uploads', '/dashboard/sheets', '/dashboard/employees'] : NON_SUPER_ADMIN_PATHS;
   if (session.role !== 'superAdmin' && pathname.startsWith('/dashboard') && !allowed.includes(pathname)) {
     return NextResponse.redirect(new URL('/dashboard', req.url));
   }

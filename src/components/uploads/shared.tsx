@@ -20,6 +20,7 @@ export const ic = {
   file: <Icon size={20}><path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8l-5-5Z" /><path d="M14 3v5h5M8 13h8M8 17h8M12 11v8" /></Icon>,
   receipt: <Icon size={22}><path d="M4 2v20l3-2 3 2 3-2 3 2 3-2 1 .7V2l-1 .7-3-2-3 2-3-2-3 2-3-2Z" /><path d="M8 7h8M8 11h8M8 15h5" /></Icon>,
   tag: <Icon size={22}><path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8Z" /><circle cx="7.5" cy="7.5" r="1.5" /></Icon>,
+  people: <Icon size={22}><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="M23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75" /></Icon>,
   bank: <Icon size={22}><path d="M3 21h18M5 21V10M9 21V10M15 21V10M19 21V10M2 10l10-6 10 6" /></Icon>,
 };
 
@@ -46,8 +47,10 @@ export function StatusPill({ status }: { status: UploadStatus }) {
   );
 }
 
-export const CATEGORY_META: Record<UploadCategory, { title: string; short: string; icon: ReactNode; description: string; uses: string[] }> = {
+export const CATEGORY_META: Record<UploadCategory, { title: string; short: string; tag: string; summary: string; icon: ReactNode; description: string; uses: string[] }> = {
   salesRegister: {
+    tag: 'Monthly',
+    summary: 'Invoice lines for one month: part, quantity, GROSS, Tax, NET VALUE.',
     title: 'Monthly Sales Register',
     short: 'Sales Register',
     icon: ic.receipt,
@@ -55,6 +58,8 @@ export const CATEGORY_META: Record<UploadCategory, { title: string; short: strin
     uses: ['Invoices & quantities', 'GROSS for discount check', '120-day start date'],
   },
   partMaster: {
+    tag: 'Versioned',
+    summary: 'Eligible parts and the fixed incentive amount per unit.',
     title: 'Part Number Master',
     short: 'Part Master',
     icon: ic.tag,
@@ -62,17 +67,29 @@ export const CATEGORY_META: Record<UploadCategory, { title: string; short: strin
     uses: ['Scheme eligibility', '2nd Salary Amount × qty', 'List price (9% rule)'],
   },
   arReport: {
+    tag: 'Monthly',
+    summary: 'SAP collections, to confirm each invoice was fully paid.',
     title: 'AR File',
     short: 'AR File',
     icon: ic.bank,
     description: 'SAP AR Collection Report, used to check that each invoice was fully paid (TDS counts, retention doesn’t) within 120 days.',
     uses: ['Full payment', 'TDS & retention', 'Payment-date cutoff (7th)'],
   },
+  employeeMaster: {
+    tag: 'Master list',
+    summary: 'Employees, reporting managers and Zone to Location.',
+    title: 'Employee Master',
+    short: 'Employee Master',
+    icon: ic.people,
+    description: 'All employees with their code, designation, reporting manager and Zone / Region / Sub-Region / Branch / Location. Each upload replaces the current master; older ones are kept.',
+    uses: ['Employee codes', 'Reporting chart', 'Region mapping'],
+  },
 };
 
 /** "Records" column / card figure for an upload. */
 export function recordsText(u: UploadView): string {
   const n = (k: string) => (typeof u.summary[k] === 'number' ? (u.summary[k] as number) : null);
+  if (u.category === 'employeeMaster' && n('employees') != null) return `${n('employees')!.toLocaleString('en-IN')} employees`;
   if (u.category === 'partMaster' && n('parts') != null) return `${n('parts')!.toLocaleString('en-IN')} parts`;
   if (n('rows') != null) return `${n('rows')!.toLocaleString('en-IN')} rows`;
   return '—';
@@ -81,6 +98,7 @@ export function recordsText(u: UploadView): string {
 /** Period column: sales month, AR cutoff, or master version + effective date. */
 export function periodText(u: UploadView): string {
   if (u.category === 'partMaster') return `v${u.version ?? '?'} · from ${formatDay(u.effectiveFrom)}`;
+  if (u.category === 'employeeMaster') return `v${u.version ?? '?'}`;
   if (u.category === 'arReport' && u.period) return `${u.periodLabel} (cutoff ${cutoffLabel(u.period)})`;
   return u.periodLabel ?? '—';
 }
@@ -108,11 +126,24 @@ export function summaryRows(u: UploadView): [string, string][] {
           ['GROSS', typeof s.gross === 'number' ? formatINRShort(s.gross) : null],
           ['Tax', typeof s.tax === 'number' ? formatINRShort(s.tax) : null],
           ['NET VALUE', typeof s.netValue === 'number' ? formatINRShort(s.netValue) : null],
+          ['Removed (negative NET VALUE)', n('negativeNetRemoved')],
           ['Duplicate rows', n('duplicateRows')],
           ['NET ≠ GROSS + Tax', n('netMismatch')],
           ['Invoices also in another month', n('invoicesInOtherMonths')],
           ['Parts not in Part Master', s.partsNotInMaster === null ? 'No Part Master yet' : n('partsNotInMaster')],
         ]
+      : u.category === 'employeeMaster'
+        ? [
+            ['Rows read', n('rows')],
+            ['Employees', n('employees')],
+            ['Zones', n('zones')],
+            ['Regions', n('regions')],
+            ['Branches', n('branches')],
+            ['Locations', n('locations')],
+            ['With reporting manager', n('withManager')],
+            ['Manager not found', n('unresolvedManagers')],
+            ['Rows with errors', n('errors')],
+          ]
       : u.category === 'partMaster'
         ? [
             ['Rows read', n('rows')],

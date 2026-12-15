@@ -148,7 +148,7 @@ export default function UploadCenter() {
       <PageHeader
         compact
         title="Uploads"
-        description="The three source files behind incentive claims. Data is used only after its upload reaches “Ready for use”."
+        description="The source files behind incentive claims, and the Employee Master. Data is used only after its upload reaches “Ready for use”."
       />
 
       {notice && (
@@ -169,7 +169,7 @@ export default function UploadCenter() {
         </div>
       )}
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-3 mb-5">
+      <div className="grid grid-cols-1 md:grid-cols-2 2xl:grid-cols-4 gap-3 mb-5">
         {UPLOAD_CATEGORIES.map((c, i) => (
           <UploadCard key={c} category={c} uploads={uploads} onChanged={load} onShowDetails={openDetails} index={i} />
         ))}

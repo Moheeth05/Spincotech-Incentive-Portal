@@ -1,12 +1,13 @@
 // Upload categories and statuses shared by the upload API and the Uploads page (safe for the browser).
 
-export const UPLOAD_CATEGORIES = ['salesRegister', 'partMaster', 'arReport'] as const;
+export const UPLOAD_CATEGORIES = ['salesRegister', 'partMaster', 'arReport', 'employeeMaster'] as const;
 export type UploadCategory = (typeof UPLOAD_CATEGORIES)[number];
 
 export const CATEGORY_LABELS: Record<UploadCategory, string> = {
   salesRegister: 'Monthly Sales Register',
   partMaster: 'Part Number Master',
   arReport: 'AR File (SAP AR Collection Report)',
+  employeeMaster: 'Employee Master',
 };
 
 export function isUploadCategory(v: unknown): v is UploadCategory {
@@ -70,7 +71,7 @@ export interface UploadView {
   period: string | null; // YYYY-MM (sales month / AR cutoff month)
   periodLabel: string | null;
   effectiveFrom: string | null; // YYYY-MM-DD (part master)
-  version: number | null; // part master
+  version: number | null; // part master / employee master
   fileName: string;
   size: number;
   status: UploadStatus;

@@ -29,7 +29,9 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     // data-theme is rewritten by THEME_INIT_SCRIPT before first paint, hence suppressHydrationWarning.
     <html lang="en" className={`${inter.variable} scroll-smooth`} data-theme="light" suppressHydrationWarning>
       <head>
-        <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
+        {/* Runs before first paint. Some browser extensions rewrite the first <head> script (its src and
+            content) before React loads; the script has already run by then, so mismatches are ignored. */}
+        <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} suppressHydrationWarning />
       </head>
       <body>
         <AuthProvider>
