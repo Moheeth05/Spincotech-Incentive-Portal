@@ -15,6 +15,16 @@ import { SkeletonBlock } from '@/components/ui/Skeleton';
 import UserAvatar from '@/components/ui/UserAvatar';
 import { Icon, icons } from '@/components/dashboard/nav';
 import UsersOverview from '@/components/dashboard/UsersOverview';
+import UsersFlow from '@/components/dashboard/UsersFlow';
+
+// Role tabs right above the table. Other roles stay reachable from the role dropdown.
+const ROLE_TABS = [
+  { label: 'All Users', value: 'all' },
+  { label: 'Accounts', value: 'accounts' },
+  { label: 'Sales', value: 'sales' },
+  { label: 'Regional Sales Manager', value: 'regionalSalesManager' },
+  { label: 'National Region Manager', value: 'nationalRegionManager' },
+] as const;
 
 type SortKey = 'name' | 'role' | 'createdAt';
 type SortDir = 'asc' | 'desc';
@@ -128,41 +138,31 @@ export default function UsersClient() {
         }
       />
 
-      {/* These were the sidebar's Users dropdown; they now live on the page. */}
-      <nav aria-label="Users sections" className="flex flex-wrap items-center gap-1 p-1 mb-6 rounded-xl bg-gray-100 border border-gray-200 w-fit">
-        {[
-          { label: 'All Users', value: 'all', icon: icons.users },
-          { label: 'Customers', value: 'customer', icon: icons.customers },
-        ].map((tab) => {
+
+      <UsersOverview users={status === 'ready' ? users : status === 'error' ? [] : null} />
+
+      <UsersFlow users={status === 'ready' ? users : status === 'error' ? [] : null} activeRole={filter} onPickRole={handleFilterChange} />
+
+      <div id="users-table" className="flex flex-wrap items-center gap-1 p-1 mb-3 rounded-xl bg-gray-100 border border-gray-200 w-fit max-w-full overflow-x-auto" role="tablist" aria-label="Users by role">
+        {ROLE_TABS.map((tab) => {
           const active = filter === tab.value;
           return (
             <button
               key={tab.value}
               type="button"
+              role="tab"
+              aria-selected={active}
               onClick={() => handleFilterChange(tab.value)}
-              aria-pressed={active}
-              className={`inline-flex items-center gap-2 h-9 px-3 rounded-lg text-sm font-medium border-0 cursor-pointer transition-colors ${
+              className={`inline-flex items-center gap-2 h-9 px-3 rounded-lg text-sm font-medium border-0 cursor-pointer whitespace-nowrap transition-colors ${
                 active ? 'bg-white text-orange-700 shadow-card ring-1 ring-inset ring-orange-200' : 'bg-transparent text-gray-600 hover:text-gray-900'
               }`}
             >
-              <span className={active ? 'text-orange-600' : 'text-gray-400'}>{tab.icon}</span>
               {tab.label}
-              <span className="text-xs tabular-nums text-gray-400">{status === 'ready' ? roleCounts[tab.value] ?? 0 : '–'}</span>
+              <span className={`text-xs tabular-nums ${active ? 'text-orange-500' : 'text-gray-400'}`}>{status === 'ready' ? (roleCounts[tab.value] ?? 0).toLocaleString('en-IN') : '–'}</span>
             </button>
           );
         })}
-        <Link
-          href="/dashboard/create-user"
-          className="inline-flex items-center gap-2 h-9 px-3 rounded-lg text-sm font-medium no-underline text-gray-600 hover:text-gray-900 transition-colors"
-        >
-          <span className="text-gray-400">{icons.userPlus}</span>
-          Create User
-        </Link>
-      </nav>
-
-      <UsersOverview users={status === 'ready' ? users : status === 'error' ? [] : null} />
-
-      <h2 className="text-lg! font-semibold text-gray-900! mb-3! tracking-normal!">All accounts</h2>
+      </div>
       <div className="flex flex-col sm:flex-row gap-3 mb-4">
         <label className="relative flex-1 sm:max-w-sm">
           <span className="sr-only">Search users</span>

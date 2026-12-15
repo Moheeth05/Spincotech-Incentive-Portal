@@ -7,6 +7,8 @@ export interface User {
   role: UserRole;
   isVerified: boolean;
   createdAt: string;
+  /** Set on logins created from the Employee Master. */
+  employeeCode?: string;
 }
 
 interface ApiErrorOptions {

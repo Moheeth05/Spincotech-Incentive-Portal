@@ -33,7 +33,7 @@ export default function DashboardHome() {
     );
   }
 
-  if (canViewInvoices(user.role)) return <InvoicesDashboard />;
+  if (canViewInvoices(user.role)) return <InvoicesDashboard scope="matched" />;
 
   const firstName = (user.name || '').split(' ')[0];
   return (

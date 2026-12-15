@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { canManageInvoices, type UserRole } from '@/lib/roles';
+import { canManageInvoices, canViewInvoices, type UserRole } from '@/lib/roles';
 
 // Navigation shared by the sidebar, the breadcrumbs and the Ctrl+K command palette.
 
@@ -35,6 +35,8 @@ export const icons = {
   sidebar: <Icon><rect x="3" y="3" width="18" height="18" rx="2" /><path d="M9 3v18" /></Icon>,
   menu: <Icon size={22}><path d="M3 6h18M3 12h18M3 18h18" /></Icon>,
   close: <Icon size={22}><path d="M18 6 6 18M6 6l12 12" /></Icon>,
+  parts: <Icon><path d="M21 8 12 3 3 8v8l9 5 9-5V8Z" /><path d="m3 8 9 5 9-5M12 13v8" /></Icon>,
+  register: <Icon><path d="M4 2v20l3-2 3 2 3-2 3 2 3-2 1 .7V2l-1 .7-3-2-3 2-3-2-3 2-3-2Z" /><path d="M8 7h8M8 11h8M8 15h5" /></Icon>,
   sheet: <Icon><rect x="3" y="3" width="18" height="18" rx="2" /><path d="M3 9h18M3 15h18M9 3v18" /></Icon>,
   theme: <Icon><circle cx="12" cy="12" r="9" /><path d="M12 3v18a9 9 0 0 0 0-18Z" fill="currentColor" /></Icon>,
 };
@@ -63,28 +65,26 @@ export function isGroup(item: NavItem): item is NavGroup {
 }
 
 const HOME: NavLeaf = { label: 'Dashboard', href: '/dashboard', icon: icons.home };
+const SALES_REGISTER: NavLeaf = { label: 'Monthly Sales Register', href: '/dashboard/sales-register', icon: icons.register };
 const UPLOADS: NavLeaf = { label: 'Uploads', href: '/dashboard/uploads', icon: icons.sheet };
 const EMPLOYEES: NavLeaf = { label: 'Employee Master', href: '/dashboard/employees', icon: icons.customers };
+const PARTS: NavLeaf = { label: 'Part Number Master', href: '/dashboard/parts', icon: icons.parts };
 const PROFILE: NavLeaf = { label: 'My Profile', href: '/dashboard/profile', icon: icons.user };
 
 // Users is a single link; All Users / Customers / Create User are tabs on the Users page itself.
 const USERS: NavLeaf = { label: 'Users', href: '/dashboard/users', icon: icons.users };
 
-// Only superAdmins get user management; invoice managers (superAdmin, accounts) get the Uploads page.
-// Both are enforced again in proxy.ts and the API routes.
+// Invoice viewers get the Monthly Sales Register; invoice managers (superAdmin, accounts) also get the
+// master dashboards and Uploads (its own section, above Management). Only superAdmins get user
+// management. All of it is enforced again in proxy.ts and the API routes.
 export function navForRole(role: UserRole | undefined): NavSection[] {
-  const overview = canManageInvoices(role) ? [HOME, UPLOADS, EMPLOYEES] : [HOME];
-  if (role === 'superAdmin') {
-    return [
-      { title: 'Overview', items: overview },
-      { title: 'Management', items: [USERS] },
-      { title: 'Account', items: [PROFILE] },
-    ];
-  }
-  return [
-    { title: 'Overview', items: overview },
-    { title: 'Account', items: [PROFILE] },
-  ];
+  const manager = canManageInvoices(role);
+  const overview = [HOME, ...(canViewInvoices(role) ? [SALES_REGISTER] : []), ...(manager ? [EMPLOYEES, PARTS] : [])];
+  const sections: NavSection[] = [{ title: 'Overview', items: overview }];
+  if (manager) sections.push({ title: 'Data', items: [UPLOADS] });
+  if (role === 'superAdmin') sections.push({ title: 'Management', items: [USERS] });
+  sections.push({ title: 'Account', items: [PROFILE] });
+  return sections;
 }
 
 export function flattenNav(sections: NavSection[]): NavLeaf[] {
@@ -102,6 +102,8 @@ const CRUMBS: Record<string, { label: string; href?: string }[]> = {
   ],
   '/dashboard/uploads': [{ label: 'Dashboard', href: '/dashboard' }, { label: 'Uploads' }],
   '/dashboard/employees': [{ label: 'Dashboard', href: '/dashboard' }, { label: 'Employee Master' }],
+  '/dashboard/sales-register': [{ label: 'Dashboard', href: '/dashboard' }, { label: 'Monthly Sales Register' }],
+  '/dashboard/parts': [{ label: 'Dashboard', href: '/dashboard' }, { label: 'Part Number Master' }],
   '/dashboard/profile': [{ label: 'Dashboard', href: '/dashboard' }, { label: 'My Profile' }],
 };
 

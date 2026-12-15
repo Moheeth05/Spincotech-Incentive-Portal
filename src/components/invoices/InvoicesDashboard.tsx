@@ -1,9 +1,10 @@
 'use client';
 
+import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import { FILTER_COLUMNS, REQUIRED_COLUMNS, AMOUNT_COLUMNS, DATE_COLUMNS, NUMBER_COLUMNS, monthLabel, type FilterColumn } from '@/lib/excel-schema';
-import type { CellValue, InvoicePageResponse, InvoiceRowView, MonthSummary } from '@/lib/invoice-types';
-import { formatDMY, formatINR, formatINRShort, formatNumberIN, timeAgo, formatDate } from '@/lib/format';
+import { FILTER_COLUMNS, REQUIRED_COLUMNS, AMOUNT_COLUMNS, DATE_COLUMNS, NUMBER_COLUMNS, monthLabel, type ColumnName, type FilterColumn } from '@/lib/excel-schema';
+import type { CellValue, InvoicePageResponse, InvoiceScope, InvoiceRowView, MonthSummary } from '@/lib/invoice-types';
+import { formatDMY, formatINR, formatINRShort, formatNumberIN, timeAgo } from '@/lib/format';
 import PageHeader, { PageContainer } from '@/components/dashboard/PageHeader';
 import { Icon, icons } from '@/components/dashboard/nav';
 import { SkeletonBlock } from '@/components/ui/Skeleton';
@@ -13,28 +14,31 @@ import { buttonClasses } from '@/components/ui/Button';
 import { useAuth } from '@/components/AuthProvider';
 import { canManageInvoices } from '@/lib/roles';
 import ExcelUpload from './ExcelUpload';
-import DocumentUpload, { type DocumentUploadHandle } from './DocumentUpload';
 
 const AMOUNT = new Set<string>(AMOUNT_COLUMNS);
 const DATE = new Set<string>(DATE_COLUMNS);
 const NUMERIC = new Set<string>(NUMBER_COLUMNS);
 const INVOICE_IDX = REQUIRED_COLUMNS.indexOf('Customer Invoice');
+const COL_IDX = Object.fromEntries(REQUIRED_COLUMNS.map((c, i) => [c, i])) as Record<ColumnName, number>;
+
+/** Always shown, in this order. Customer Invoice is pinned on the left. */
+const DEFAULT_COLUMNS: readonly ColumnName[] = [
+  'Customer Invoice', 'Invoice Date', 'PART NUMBER', 'Product Description', 'SAC CODE', 'Account',
+  'Invoice Document Quantity (Sales Unit of Measure)', 'GROSS', 'Tax', 'NET VALUE',
+];
+/** Hidden unless picked in the Columns menu; shown after the defaults, in sheet order. */
+const OPTIONAL_COLUMNS: readonly ColumnName[] = REQUIRED_COLUMNS.filter((c) => !DEFAULT_COLUMNS.includes(c));
+const COLUMNS_KEY = 'invoices.extraColumns';
 const delay = (ms: number) => ({ '--delay': `${ms}ms` }) as CSSProperties;
 
-type Filters = { q: string; document: '' | 'uploaded' | 'missing' } & Record<FilterColumn, string>;
-const EMPTY_FILTERS = { q: '', document: '', ...Object.fromEntries(FILTER_COLUMNS.map((c) => [c, ''])) } as Filters;
+type Filters = { q: string } & Record<FilterColumn, string>;
+const EMPTY_FILTERS = { q: '', ...Object.fromEntries(FILTER_COLUMNS.map((c) => [c, ''])) } as Filters;
 
 const ic = {
   rupee: <Icon size={20}><path d="M6 3h12M6 8h12M6 13l8.5 8M6 13h3a5 5 0 0 0 0-10" /></Icon>,
   receipt: <Icon size={20}><path d="M4 2v20l3-2 3 2 3-2 3 2 3-2 1 .7V2l-1 .7-3-2-3 2-3-2-3 2-3-2Z" /><path d="M8 7h8M8 11h8M8 15h5" /></Icon>,
   percent: <Icon size={20}><path d="M19 5 5 19" /><circle cx="6.5" cy="6.5" r="2.5" /><circle cx="17.5" cy="17.5" r="2.5" /></Icon>,
   file: <Icon size={20}><path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8l-5-5Z" /><path d="M14 3v5h5" /></Icon>,
-  docs: <Icon size={20}><path d="M15 2H7a1 1 0 0 0-1 1v15a1 1 0 0 0 1 1h11a1 1 0 0 0 1-1V6l-4-4Z" /><path d="M15 2v4h4M3 7v14a1 1 0 0 0 1 1h11" /></Icon>,
-  eye: <Icon size={16}><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12Z" /><circle cx="12" cy="12" r="3" /></Icon>,
-  download: <Icon size={16}><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3" /></Icon>,
-  replace: <Icon size={16}><path d="M21 12a9 9 0 0 1-15.3 6.4L3 16M3 12a9 9 0 0 1 15.3-6.4L21 8M21 3v5h-5M3 21v-5h5" /></Icon>,
-  trash: <Icon size={16}><path d="M3 6h18M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" /></Icon>,
-  upload: <Icon size={18}><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5M12 3v12" /></Icon>,
   warn: <Icon size={14}><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z" /><path d="M12 9v4M12 17h.01" /></Icon>,
 };
 
@@ -93,15 +97,15 @@ const FILTER_LABELS: Record<FilterColumn, string> = {
 const selectCls =
   'h-9 w-full rounded-lg border border-gray-200 bg-white px-3 text-sm text-gray-900 cursor-pointer focus:outline-none focus:border-accent focus:ring-2 focus:ring-accent/20 transition-colors';
 
-// Pinned columns: Calendar Month (0) and Customer Invoice (1). Fixed widths so the second can sit at left: W0.
-const W0 = 112;
-const W1 = 150;
+// Pinned column: Customer Invoice (first). Fixed width so it stays put while the rest scroll.
+const W0 = 150;
 // Right edge of the pinned columns: a border plus a soft shadow so scrolled content reads as "underneath".
 const STICKY_EDGE = 'border-r border-r-gray-200 shadow-[6px_0_8px_-6px_rgba(16,24,40,0.12)]';
 
 // Shorter headers for the long sheet column names (the full name shows on hover).
 const HEADER_LABELS: Partial<Record<string, string>> = {
   'Customer PO Reference Add': 'Customer PO Ref',
+  GROSS: 'Gross',
   'Invoice Document Quantity (Sales Unit of Measure)': 'Quantity',
   'State (Account)': 'State',
   DueDate: 'Due Date',
@@ -109,7 +113,14 @@ const HEADER_LABELS: Partial<Record<string, string>> = {
 
 const invoiceOf = (row: InvoiceRowView) => (row.cells[INVOICE_IDX] ? String(row.cells[INVOICE_IDX]) : '');
 
-export default function InvoicesDashboard() {
+const TITLES: Record<InvoiceScope, string> = { matched: 'Dashboard', all: 'Monthly Sales Register' };
+
+/**
+ * scope 'matched' (the home dashboard): only Sales Register rows whose PART NUMBER is in the current
+ * Part Number Master. scope 'all' (Monthly Sales Register page): every row of the month.
+ */
+export default function InvoicesDashboard({ scope = 'all' }: { scope?: InvoiceScope }) {
+  const title = TITLES[scope];
   const { user } = useAuth();
   // UI hint only — every upload/delete route checks the role again on the server.
   const canManage = canManageInvoices(user?.role);
@@ -123,12 +134,30 @@ export default function InvoicesDashboard() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [refreshKey, setRefreshKey] = useState(0);
-  const freshDocs = useRef(false);
   const [showWarnings, setShowWarnings] = useState(false);
-  const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
-  const [deleting, setDeleting] = useState(false);
-  const [actionError, setActionError] = useState('');
-  const docUpload = useRef<DocumentUploadHandle>(null);
+  const [extraColumns, setExtraColumns] = useState<ColumnName[]>([]);
+
+  // Remember the picked columns on this browser.
+  useEffect(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(COLUMNS_KEY) ?? '[]');
+      if (Array.isArray(saved)) {
+        // eslint-disable-next-line react-hooks/set-state-in-effect -- restore a saved preference after mount (no SSR mismatch)
+        setExtraColumns(OPTIONAL_COLUMNS.filter((c) => saved.includes(c)));
+      }
+    } catch {
+      /* ignore a corrupt preference */
+    }
+  }, []);
+  const updateExtraColumns = (next: ColumnName[]) => {
+    setExtraColumns(next);
+    try {
+      localStorage.setItem(COLUMNS_KEY, JSON.stringify(next));
+    } catch {
+      /* storage may be unavailable */
+    }
+  };
+  const columns = useMemo(() => [...DEFAULT_COLUMNS, ...OPTIONAL_COLUMNS.filter((c) => extraColumns.includes(c))], [extraColumns]);
 
   const loadMonths = useCallback(async () => {
     const res = await fetch('/api/invoices/months');
@@ -164,13 +193,9 @@ export default function InvoicesDashboard() {
       setLoading(false);
       return;
     }
-    const params = new URLSearchParams({ page: String(page), pageSize: String(pageSize) });
+    const params = new URLSearchParams({ page: String(page), pageSize: String(pageSize), scope });
     if (month) params.set('month', month);
     for (const [k, v] of Object.entries(filters)) if (v) params.set(k, v);
-    if (freshDocs.current) {
-      params.set('fresh', '1');
-      freshDocs.current = false;
-    }
     const ctrl = new AbortController();
     setLoading(true);
     fetch(`/api/invoices?${params}`, { signal: ctrl.signal })
@@ -188,10 +213,9 @@ export default function InvoicesDashboard() {
         if (!ctrl.signal.aborted) setLoading(false);
       });
     return () => ctrl.abort();
-  }, [months, month, filters, page, pageSize, refreshKey]);
+  }, [months, month, filters, page, pageSize, refreshKey, scope]);
 
-  const refresh = (opts: { docs?: boolean } = {}) => {
-    if (opts.docs) freshDocs.current = true;
+  const refresh = () => {
     setRefreshKey((k) => k + 1);
   };
 
@@ -203,22 +227,6 @@ export default function InvoicesDashboard() {
   const activeFilterCount = useMemo(() => Object.entries(filters).filter(([, v]) => v).length, [filters]);
   const current = data?.month ?? null;
   const kpis = data?.kpis;
-
-  async function doDelete(invoice: string) {
-    setDeleting(true);
-    setActionError('');
-    try {
-      const res = await fetch(`/api/documents/file?invoice=${encodeURIComponent(invoice)}`, { method: 'DELETE' });
-      const body = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(body.message || 'Delete failed.');
-      setConfirmDelete(null);
-      refresh({ docs: true });
-    } catch (e) {
-      setActionError((e as Error).message);
-    } finally {
-      setDeleting(false);
-    }
-  }
 
   const monthPicker = months && months.length > 0 && (
     <label className="flex items-center gap-2">
@@ -244,12 +252,6 @@ export default function InvoicesDashboard() {
 
   const managerActions = canManage && (
     <>
-      {current && (
-        <button type="button" onClick={() => docUpload.current?.open()} className={buttonClasses({ variant: 'secondary' })}>
-          {ic.upload}
-          Upload documents
-        </button>
-      )}
       <ExcelUpload
         existingMonths={(months ?? []).map((m) => m.month)}
         onUploaded={(m) => {
@@ -269,7 +271,7 @@ export default function InvoicesDashboard() {
   if (months && months.length === 0) {
     return (
       <PageContainer>
-        <PageHeader title="Invoices" description="Monthly invoice sheets and their documents." actions={error ? managerActions : undefined} />
+        <PageHeader title={title} description="Monthly Sales Register sheets." actions={error ? managerActions : undefined} />
         {error ? (
           <EmptyState title="Could not load invoices" description={error} />
         ) : (
@@ -283,7 +285,7 @@ export default function InvoicesDashboard() {
             title="No invoice sheets yet"
             description={
               canManage
-                ? 'Upload the first monthly sheet to see totals, invoices and documents here.'
+                ? 'Upload the first monthly sheet to see totals and invoices here.'
                 : 'Once Accounts uploads a monthly sheet, it will appear here.'
             }
             action={managerActions && <div className="flex flex-wrap justify-center gap-2">{managerActions}</div>}
@@ -297,15 +299,25 @@ export default function InvoicesDashboard() {
     <PageContainer wide>
       <PageHeader
         compact
-        title="Invoices"
+        title={title}
         description={
           current ? (
             <>
-              {current.label} · <span className="tabular-nums">{current.rowCount.toLocaleString('en-IN')}</span> rows from{' '}
+              {current.label} ·{' '}
+              {scope === 'matched' && data ? (
+                <>
+                  <span className="tabular-nums">{(current.rowCount - data.unmatchedRows).toLocaleString('en-IN')}</span> of{' '}
+                  <span className="tabular-nums">{current.rowCount.toLocaleString('en-IN')}</span> rows match the Part Number Master · from{' '}
+                </>
+              ) : (
+                <>
+                  <span className="tabular-nums">{current.rowCount.toLocaleString('en-IN')}</span> rows from{' '}
+                </>
+              )}
               <span className="text-gray-700 font-medium">{current.fileName}</span>, uploaded {timeAgo(current.uploadedAt)} by {current.uploadedBy}
             </>
           ) : (
-            'Monthly invoice sheets and their documents.'
+            'Monthly Sales Register sheets.'
           )
         }
         actions={
@@ -325,39 +337,45 @@ export default function InvoicesDashboard() {
         </div>
       )}
 
+      {scope === 'matched' && data && (
+        data.partMaster ? (
+          data.unmatchedRows > 0 && (
+            <p className="mb-3 -mt-1 text-[13px] text-gray-500">
+              Showing only parts listed in the Part Number Master (v{data.partMaster.version}, {data.partMaster.parts.toLocaleString('en-IN')} parts).{' '}
+              <span className="tabular-nums">{data.unmatchedRows.toLocaleString('en-IN')}</span> row{data.unmatchedRows === 1 ? '' : 's'} with other part numbers are left out —{' '}
+              <Link href="/dashboard/sales-register" className="text-orange-600 hover:underline">
+                see the full Monthly Sales Register
+              </Link>
+              .
+            </p>
+          )
+        ) : (
+          <div className="mb-4 rounded-xl border border-orange-200 bg-orange-50 px-4 py-3 text-sm text-gray-800 flex flex-wrap items-center justify-between gap-3">
+            <span>No Part Number Master is in use yet, so no Sales Register rows can be matched. Upload the Part Number Master to fill this dashboard.</span>
+            <span className="flex gap-2">
+              {canManage && (
+                <Link href="/dashboard/uploads" className={buttonClasses({ variant: 'secondary', size: 'sm' })}>
+                  Go to Uploads
+                </Link>
+              )}
+              <Link href="/dashboard/sales-register" className={buttonClasses({ variant: 'secondary', size: 'sm' })}>
+                Monthly Sales Register
+              </Link>
+            </span>
+          </div>
+        )
+      )}
+
       {/* KPIs follow the active filters */}
-      <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-3 mb-4">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-4">
         {!kpis ? (
-          Array.from({ length: 5 }).map((_, i) => <div key={i} className="skeleton h-[100px] rounded-xl" />)
+          Array.from({ length: 4 }).map((_, i) => <div key={i} className="skeleton h-[100px] rounded-xl" />)
         ) : (
           <>
             <Kpi index={0} label="Total NET VALUE" value={formatINRShort(kpis.netValue)} title={formatINR(kpis.netValue)} icon={ic.rupee} sub={formatINR(kpis.netValue)} />
             <Kpi index={1} label="Total GROSS" value={formatINRShort(kpis.gross)} title={formatINR(kpis.gross)} icon={ic.receipt} sub={formatINR(kpis.gross)} />
             <Kpi index={2} label="Total Tax" value={formatINRShort(kpis.tax)} title={formatINR(kpis.tax)} icon={ic.percent} sub={formatINR(kpis.tax)} />
             <Kpi index={3} label="Invoices" value={kpis.invoiceCount.toLocaleString('en-IN')} icon={ic.file} sub={`${kpis.rowCount.toLocaleString('en-IN')} rows`} />
-            <Kpi
-              index={4}
-              label="Documents"
-              value={
-                <>
-                  {kpis.documentsUploaded.toLocaleString('en-IN')}
-                  <span className="text-base text-gray-400 font-normal"> / {kpis.invoiceCount.toLocaleString('en-IN')}</span>
-                </>
-              }
-              icon={ic.docs}
-            >
-              <div className="mt-2 h-1.5 rounded-full bg-gray-100 overflow-hidden">
-                <div
-                  className="h-full rounded-full bg-success transition-[width] duration-700"
-                  style={{ width: `${kpis.invoiceCount ? (kpis.documentsUploaded / kpis.invoiceCount) * 100 : 0}%` }}
-                />
-              </div>
-              <span className="block text-xs text-gray-500 mt-1.5 tabular-nums">
-                <button type="button" onClick={() => setFilter('document', 'missing')} className="bg-transparent border-0 p-0 cursor-pointer text-danger hover:underline">
-                  {kpis.documentsMissing.toLocaleString('en-IN')} missing
-                </button>
-              </span>
-            </Kpi>
           </>
         )}
       </div>
@@ -391,27 +409,6 @@ export default function InvoicesDashboard() {
           ))}
         </div>
         <div className="flex flex-wrap items-center gap-3 mt-2.5">
-          <div className="inline-flex rounded-lg border border-gray-200 p-0.5 bg-gray-50" role="group" aria-label="Document status">
-            {(
-              [
-                ['', 'All'],
-                ['uploaded', 'Document uploaded'],
-                ['missing', 'Document missing'],
-              ] as const
-            ).map(([v, label]) => (
-              <button
-                key={v}
-                type="button"
-                onClick={() => setFilter('document', v)}
-                aria-pressed={filters.document === v}
-                className={`px-3 h-7 rounded-md border-0 text-[13px] cursor-pointer transition-colors ${
-                  filters.document === v ? 'bg-white text-gray-900 shadow-card font-medium' : 'bg-transparent text-gray-500 hover:text-gray-900'
-                }`}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
           {activeFilterCount > 0 && (
             <button
               type="button"
@@ -425,16 +422,19 @@ export default function InvoicesDashboard() {
               Clear {activeFilterCount} filter{activeFilterCount === 1 ? '' : 's'}
             </button>
           )}
+          <div className="ml-auto flex items-center gap-3">
           {current && current.warningCount > 0 && (
             <button
               type="button"
               onClick={() => setShowWarnings(true)}
-              className="ml-auto inline-flex items-center gap-1.5 text-sm text-warning bg-transparent border-0 p-0 cursor-pointer hover:underline"
+              className="inline-flex items-center gap-1.5 text-sm text-warning bg-transparent border-0 p-0 cursor-pointer hover:underline"
             >
               {ic.warn}
               {current.warningCount.toLocaleString('en-IN')} row warning{current.warningCount === 1 ? '' : 's'}
             </button>
           )}
+            <ColumnPicker selected={extraColumns} onChange={updateExtraColumns} />
+          </div>
         </div>
       </div>
 
@@ -445,39 +445,33 @@ export default function InvoicesDashboard() {
           <table className="w-max min-w-full border-separate border-spacing-0 text-[13px]">
             <thead>
               <tr>
-                {REQUIRED_COLUMNS.map((c, i) => (
+                {columns.map((c, i) => (
                   <th
                     key={c}
                     scope="col"
                     title={c}
-                    style={i === 0 ? { left: 0, width: W0, minWidth: W0 } : i === 1 ? { left: W0, width: W1, minWidth: W1 } : undefined}
+                    style={i === 0 ? { left: 0, width: W0, minWidth: W0 } : undefined}
                     className={`sticky top-0 bg-gray-50 px-3 py-2.5 text-left text-[11px] font-semibold uppercase tracking-wider text-gray-500 border-b border-gray-200 whitespace-nowrap ${
-                      i < 2 ? 'z-20' : 'z-10'
-                    } ${i === 1 ? STICKY_EDGE : ''} ${AMOUNT.has(c) || NUMERIC.has(c) ? 'text-right' : ''}`}
+                      i === 0 ? `z-20 ${STICKY_EDGE}` : 'z-10'
+                    } ${AMOUNT.has(c) || NUMERIC.has(c) ? 'text-right' : ''}`}
                   >
                     {HEADER_LABELS[c] ?? c}
                   </th>
                 ))}
-                <th
-                  scope="col"
-                  className="sticky top-0 right-0 z-20 bg-gray-50 px-3 py-2.5 text-left text-[11px] font-semibold uppercase tracking-wider text-gray-500 border-b border-l border-gray-200 whitespace-nowrap shadow-[-6px_0_8px_-6px_rgba(16,24,40,0.12)]"
-                >
-                  Document
-                </th>
               </tr>
             </thead>
             <tbody className="[&>tr:first-child>td]:border-t-0">
               {!data &&
                 Array.from({ length: 8 }).map((_, r) => (
                   <tr key={r}>
-                    <td colSpan={REQUIRED_COLUMNS.length + 1} className="px-3 py-2 border-b border-gray-100">
+                    <td colSpan={columns.length} className="px-3 py-2 border-b border-gray-100">
                       <SkeletonBlock className="h-5 w-full" />
                     </td>
                   </tr>
                 ))}
               {data && data.rows.length === 0 && (
                 <tr>
-                  <td colSpan={REQUIRED_COLUMNS.length + 1} className="px-6 py-16 text-center text-sm text-gray-500">
+                  <td colSpan={columns.length} className="px-6 py-16 text-center text-sm text-gray-500">
                     No rows match these filters.
                   </td>
                 </tr>
@@ -488,13 +482,7 @@ export default function InvoicesDashboard() {
                   row={row}
                   striped={idx % 2 === 1}
                   repeatsInvoice={idx > 0 && invoiceOf(data.rows[idx - 1]) === invoiceOf(row) && invoiceOf(row) !== ''}
-                  canManage={canManage}
-                  onReplace={(inv) => docUpload.current?.open(inv)}
-                  onUpload={(inv) => docUpload.current?.open(inv)}
-                  onDelete={(inv) => {
-                    setActionError('');
-                    setConfirmDelete(inv);
-                  }}
+                  columns={columns}
                 />
               ))}
             </tbody>
@@ -543,8 +531,6 @@ export default function InvoicesDashboard() {
         )}
       </div>
 
-      {current && canManage && <DocumentUpload ref={docUpload} month={current.month} onUploaded={() => refresh({ docs: true })} />}
-
       <Modal
         open={showWarnings}
         onClose={() => setShowWarnings(false)}
@@ -569,34 +555,6 @@ export default function InvoicesDashboard() {
         )}
       </Modal>
 
-      <Modal
-        open={confirmDelete !== null}
-        onClose={() => !deleting && setConfirmDelete(null)}
-        tone="danger"
-        icon={ic.trash}
-        title="Delete document?"
-        description={
-          <>
-            The PDF for invoice <strong className="text-gray-700">{confirmDelete}</strong> will be permanently removed from storage. This can’t be undone.
-            {actionError && <span className="block mt-2 text-danger">{actionError}</span>}
-          </>
-        }
-        footer={
-          <>
-            <button type="button" onClick={() => setConfirmDelete(null)} disabled={deleting} className={buttonClasses({ variant: 'secondary' })}>
-              Cancel
-            </button>
-            <button
-              type="button"
-              onClick={() => confirmDelete && doDelete(confirmDelete)}
-              disabled={deleting}
-              className={buttonClasses({ className: 'bg-danger! text-white! hover:bg-danger-hover!' })}
-            >
-              {deleting ? 'Deleting…' : 'Delete'}
-            </button>
-          </>
-        }
-      />
     </PageContainer>
   );
 }
@@ -605,24 +563,14 @@ function InvoiceRow({
   row,
   striped,
   repeatsInvoice,
-  canManage,
-  onReplace,
-  onUpload,
-  onDelete,
+  columns,
 }: {
   row: InvoiceRowView;
   striped: boolean;
   /** Same Customer Invoice as the row above: shown muted so each invoice reads as one group. */
   repeatsInvoice: boolean;
-  canManage: boolean;
-  onReplace: (invoice: string) => void;
-  onUpload: (invoice: string) => void;
-  onDelete: (invoice: string) => void;
+  columns: readonly ColumnName[];
 }) {
-  const invoice = invoiceOf(row);
-  const fileUrl = (mode: 'view' | 'download') => `/api/documents/file?invoice=${encodeURIComponent(invoice)}&mode=${mode}`;
-  const actionCls =
-    'inline-flex items-center justify-center w-7 h-7 rounded-md border-0 bg-transparent text-gray-500 cursor-pointer no-underline hover:bg-gray-100 hover:text-gray-900 transition-colors';
   // Every cell carries an opaque background so the pinned columns cover what scrolls under them.
   const cellBg = `${striped ? 'bg-gray-50' : 'bg-white'} group-hover:bg-orange-50`;
   // A slightly stronger line where a new invoice starts.
@@ -630,16 +578,16 @@ function InvoiceRow({
 
   return (
     <tr className="group">
-      {REQUIRED_COLUMNS.map((c, i) => {
-        const value = row.cells[i];
+      {columns.map((c, i) => {
+        const value = row.cells[COL_IDX[c]];
         const numeric = AMOUNT.has(c) || NUMERIC.has(c);
         const long = c === 'Product Description' || c === 'Account' || c === 'Customer PO Reference Add';
         return (
           <td
             key={c}
-            style={i === 0 ? { left: 0, width: W0, minWidth: W0 } : i === 1 ? { left: W0, width: W1, minWidth: W1 } : undefined}
-            className={`px-3 py-2 whitespace-nowrap transition-colors ${rowBorder} ${cellBg} ${i < 2 ? 'sticky z-[5]' : ''} ${
-              i === 1 ? `${STICKY_EDGE} ${repeatsInvoice ? 'text-gray-400' : 'font-semibold text-gray-900'}` : c === 'NET VALUE' ? 'font-semibold text-gray-900' : 'text-gray-700'
+            style={i === 0 ? { left: 0, width: W0, minWidth: W0 } : undefined}
+            className={`px-3 py-2 whitespace-nowrap transition-colors ${rowBorder} ${cellBg} ${i === 0 ? 'sticky z-[5]' : ''} ${
+              i === 0 ? `${STICKY_EDGE} ${repeatsInvoice ? 'text-gray-400' : 'font-semibold text-gray-900'}` : c === 'NET VALUE' ? 'font-semibold text-gray-900' : 'text-gray-700'
             } ${numeric || DATE.has(c) ? 'tabular-nums' : ''} ${numeric ? 'text-right' : ''} ${long ? 'max-w-[240px] truncate' : ''}`}
             title={long ? String(value ?? '') : undefined}
           >
@@ -652,54 +600,75 @@ function InvoiceRow({
           </td>
         );
       })}
-      <td
-        className={`sticky right-0 z-[5] px-3 py-1 border-l border-l-gray-200 whitespace-nowrap transition-colors shadow-[-6px_0_8px_-6px_rgba(16,24,40,0.12)] ${rowBorder} ${cellBg}`}
-      >
-        {!invoice ? (
-          <span className="text-xs text-gray-400">No invoice no.</span>
-        ) : row.document ? (
-          <div className="flex items-center gap-1">
-            <span className="inline-flex items-center gap-1.5 text-xs font-medium text-success mr-1" title={row.document.lastModified ? `Uploaded ${formatDate(row.document.lastModified)}` : undefined}>
-              <span className="w-1.5 h-1.5 rounded-full bg-success" aria-hidden="true" />
-              Uploaded
-            </span>
-            <a href={fileUrl('view')} target="_blank" rel="noopener noreferrer" className={actionCls} title="View" aria-label={`View document for ${invoice}`}>
-              {ic.eye}
-            </a>
-            <a href={fileUrl('download')} className={actionCls} title="Download" aria-label={`Download document for ${invoice}`}>
-              {ic.download}
-            </a>
-            {canManage && (
-              <>
-                <button type="button" onClick={() => onReplace(invoice)} className={actionCls} title="Replace" aria-label={`Replace document for ${invoice}`}>
-                  {ic.replace}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onDelete(invoice)}
-                  className={`${actionCls} hover:text-danger! hover:bg-danger-subtle!`}
-                  title="Delete"
-                  aria-label={`Delete document for ${invoice}`}
-                >
-                  {ic.trash}
-                </button>
-              </>
-            )}
-          </div>
-        ) : (
-          <div className="flex items-center gap-2">
-            <span className="inline-flex items-center gap-1.5 text-xs font-medium text-danger">
-              <span className="w-1.5 h-1.5 rounded-full bg-danger" aria-hidden="true" />
-              Missing
-            </span>
-            {canManage && (
-              <button type="button" onClick={() => onUpload(invoice)} className="text-xs text-orange-600 bg-transparent border-0 p-0 cursor-pointer hover:underline">
-                Upload
-              </button>
-            )}
-          </div>
-        )}
-      </td>
     </tr>
+  );
+}
+
+/** "Columns" menu: tick the extra sheet columns to show after the default ones. */
+function ColumnPicker({ selected, onChange }: { selected: ColumnName[]; onChange: (next: ColumnName[]) => void }) {
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => {
+      if (box.current && !box.current.contains(e.target as Node)) setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false);
+    document.addEventListener('mousedown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [open]);
+
+  const toggle = (c: ColumnName) =>
+    onChange(selected.includes(c) ? selected.filter((x) => x !== c) : OPTIONAL_COLUMNS.filter((x) => x === c || selected.includes(x)));
+
+  return (
+    <div ref={box} className="relative">
+      <button
+        type="button"
+        onClick={() => setOpen((o) => !o)}
+        aria-expanded={open}
+        aria-haspopup="true"
+        className={`inline-flex items-center gap-1.5 h-8 px-3 rounded-lg border text-[13px] font-medium cursor-pointer transition-colors ${
+          selected.length > 0 ? 'border-orange-300 bg-orange-50 text-orange-700' : 'border-gray-200 bg-white text-gray-700 hover:bg-gray-50'
+        }`}
+      >
+        <Icon size={15}>
+          <path d="M3 5h18M3 12h18M3 19h18M9 5v14M15 5v14" />
+        </Icon>
+        {selected.length > 0 ? `Hidden columns · ${selected.length} shown` : 'Show hidden columns'}
+      </button>
+      {open && (
+        <div className="absolute right-0 top-full mt-1.5 z-40 w-72 rounded-xl border border-gray-200 bg-white shadow-lg p-1.5">
+          <div className="flex items-center justify-between px-2 py-1.5">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-gray-500">Hidden columns</span>
+            <div className="flex gap-3 text-xs">
+              <button type="button" onClick={() => onChange([...OPTIONAL_COLUMNS])} className="bg-transparent border-0 p-0 cursor-pointer text-orange-600 hover:underline">
+                Show all
+              </button>
+              <button type="button" onClick={() => onChange([])} disabled={selected.length === 0} className="bg-transparent border-0 p-0 cursor-pointer text-gray-500 hover:underline disabled:opacity-40 disabled:cursor-default">
+                Reset
+              </button>
+            </div>
+          </div>
+          <ul className="m-0 p-0 list-none max-h-72 overflow-y-auto">
+            {OPTIONAL_COLUMNS.map((c) => (
+              <li key={c}>
+                <label className="flex items-center gap-2.5 px-2 py-1.5 rounded-md text-[13px] text-gray-700 cursor-pointer hover:bg-gray-50">
+                  <input type="checkbox" checked={selected.includes(c)} onChange={() => toggle(c)} className="w-4 h-4 accent-orange-600 cursor-pointer" />
+                  <span className="truncate" title={c}>
+                    {HEADER_LABELS[c] ?? c}
+                  </span>
+                </label>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </div>
   );
 }

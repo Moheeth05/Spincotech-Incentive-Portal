@@ -20,6 +20,8 @@ export interface IUser extends Document {
   actionIssuedAt?: Date;
   actionExpiresAt?: Date;
   actionAttempts?: number;
+  // Set on accounts created from the Employee Master (links the login to the employee).
+  employeeCode?: string;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -41,6 +43,7 @@ const userSchema = new Schema<IUser>(
     actionIssuedAt: { type: Date },
     actionExpiresAt: { type: Date },
     actionAttempts: { type: Number, default: 0 },
+    employeeCode: { type: String },
   },
   { timestamps: true }
 );

@@ -52,6 +52,7 @@ export async function processPartMaster(ctx: ProcessContext): Promise<ProcessRes
   const warnings: UploadIssue[] = [];
   const items = new Map<string, Record<string, unknown>>();
   const firstRow = new Map<string, number>();
+  let blankAmounts = 0;
 
   for (const r of table.rows) {
     const part = r.text[col.part];
@@ -60,7 +61,10 @@ export async function processPartMaster(ctx: ProcessContext): Promise<ProcessRes
       continue;
     }
     const key = partKey(part);
-    const amount = toNumber(r.value[col.amount], r.text[col.amount]);
+    // A blank 2nd Salary Amount means the part carries no incentive: kept as 0 (not eligible), not an error.
+    const blankAmount = !r.text[col.amount];
+    if (blankAmount) blankAmounts++;
+    const amount = blankAmount ? 0 : toNumber(r.value[col.amount], r.text[col.amount]);
     if (amount == null || amount < 0) {
       errors.push({ level: 'error', row: r.row, column: table.headers[col.amount], message: `“${r.text[col.amount] || '(blank)'}” is not a valid amount for ${part}` });
       continue;
@@ -112,6 +116,13 @@ export async function processPartMaster(ctx: ProcessContext): Promise<ProcessRes
     });
   }
 
+  if (blankAmounts > 0) {
+    fileIssues.push({
+      level: 'warning',
+      message: `${blankAmounts.toLocaleString('en-IN')} part${blankAmounts === 1 ? '' : 's'} had a blank 2nd Salary Amount and were saved with ₹0 (no incentive).`,
+    });
+  }
+
   // Any error could pay the wrong incentive, so the whole version is rejected rather than half-loaded.
   if (errors.length) {
     throw new ProcessingFailure(`${errors.length} row${errors.length === 1 ? '' : 's'} must be fixed before this master can be used.`, {
@@ -133,6 +144,7 @@ export async function processPartMaster(ctx: ProcessContext): Promise<ProcessRes
       parts: docs.length,
       eligibleParts: eligibleCount,
       ineligibleParts: docs.length - eligibleCount,
+      blankAmountParts: blankAmounts,
       withListPrice: docs.filter((d) => d.listPrice != null).length,
       sheet: table.sheet,
       headerRow: table.headerRow,

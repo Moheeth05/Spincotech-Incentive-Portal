@@ -44,7 +44,6 @@ export interface InvoiceRowView {
   rowNumber: number;
   cells: CellValue[];
   hasWarning: boolean;
-  document: DocumentInfo | null;
 }
 
 export interface InvoiceKpis {
@@ -52,12 +51,26 @@ export interface InvoiceKpis {
   gross: number;
   tax: number;
   invoiceCount: number;
-  documentsUploaded: number;
-  documentsMissing: number;
   rowCount: number;
 }
 
+/** The Part Number Master version the dashboard matched Sales Register parts against. */
+export interface PartMasterRef {
+  fileName: string;
+  version: number | null;
+  effectiveFrom: string | null;
+  parts: number;
+}
+
+/** 'matched': only rows whose PART NUMBER is in the current Part Number Master. 'all': the whole register. */
+export type InvoiceScope = 'matched' | 'all';
+
 export interface InvoicePageResponse {
+  scope: InvoiceScope;
+  /** Set for the matched scope: the master used, or null when none is ready yet. */
+  partMaster: PartMasterRef | null;
+  /** Matched scope: rows in the month whose part is not in the master (left out). */
+  unmatchedRows: number;
   month: MonthSummary | null;
   rows: InvoiceRowView[];
   total: number;

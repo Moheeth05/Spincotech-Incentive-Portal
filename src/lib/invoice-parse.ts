@@ -82,7 +82,7 @@ export function parseInvoiceRows(read: ReadSheet): ParsedSheet {
     });
 
     if (!out[REQUIRED_COLUMNS.indexOf('Customer Invoice')]) {
-      warnings.push({ row: excelRow, column: 'Customer Invoice', message: 'Customer Invoice is blank, so no document can be linked' });
+      warnings.push({ row: excelRow, column: 'Customer Invoice', message: 'Customer Invoice is blank' });
     }
     rows.push(out);
     rowNumbers.push(excelRow);

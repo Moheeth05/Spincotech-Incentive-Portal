@@ -10,6 +10,8 @@ import { buttonClasses } from '@/components/ui/Button';
 import { formatDate, timeAgo } from '@/lib/format';
 import { LOCATION_FILTERS, type EmployeeView, type EmployeesResponse, type LocationField } from '@/lib/employee-types';
 import { EmployeeTable, LocationFlow, ReportingChart } from './EmployeeViews';
+import CreateAccounts from './CreateAccounts';
+import { useAuth } from '@/components/AuthProvider';
 
 type Filters = Record<LocationField, string>;
 const EMPTY: Filters = { zone: '', region: '', subRegion: '', branch: '', location: '' };
@@ -35,6 +37,7 @@ const matches = (e: EmployeeView, f: Filters, skip?: LocationField) =>
   LOCATION_FILTERS.every(([k]) => k === skip || !f[k] || e[k] === f[k]);
 
 export default function EmployeeMaster() {
+  const { user } = useAuth();
   const [data, setData] = useState<EmployeesResponse | null>(null);
   const [error, setError] = useState('');
   const [filters, setFilters] = useState<Filters>(EMPTY);
@@ -139,9 +142,13 @@ export default function EmployeeMaster() {
           )
         }
         actions={
-          <Link href="/dashboard/uploads" className={buttonClasses({ variant: 'secondary' })}>
-            Upload new master
-          </Link>
+          <>
+            {/* UI hint only: the API allows Super Admins alone. */}
+            {user?.role === 'superAdmin' && data?.source && <CreateAccounts />}
+            <Link href="/dashboard/uploads" className={buttonClasses({ variant: 'secondary' })}>
+              Upload new master
+            </Link>
+          </>
         }
       />
 
@@ -296,7 +303,18 @@ const MAX_BARS = 12;
  * One measure across categories: ranked horizontal bars in a single hue, value printed beside each bar,
  * hover tooltip with the share. More than 12 categories fold into "Other". Clicking a bar filters by it.
  */
-function BarChart({ title, rows, onPick }: { title: string; rows: { label: string; value: number }[]; onPick?: (label: string) => void }) {
+export function BarChart({
+  title,
+  rows,
+  onPick,
+  unit = 'employee',
+}: {
+  title: string;
+  rows: { label: string; value: number }[];
+  onPick?: (label: string) => void;
+  /** Singular noun for the tooltip, e.g. employee → 3 employees. */
+  unit?: string;
+}) {
   const [hover, setHover] = useState<string | null>(null);
   const total = rows.reduce((s, r) => s + r.value, 0) || 1;
   const shown = rows.length > MAX_BARS ? [...rows.slice(0, MAX_BARS - 1), { label: `Other (${rows.length - MAX_BARS + 1})`, value: rows.slice(MAX_BARS - 1).reduce((s, r) => s + r.value, 0), other: true }] : rows;
@@ -325,7 +343,7 @@ function BarChart({ title, rows, onPick }: { title: string; rows: { label: strin
               <span className="w-14 shrink-0 text-right text-[13px] font-semibold text-gray-900 tabular-nums">{r.value.toLocaleString('en-IN')}</span>
               {hover === r.label && (
                 <span role="tooltip" className="absolute right-16 -top-8 z-10 whitespace-nowrap rounded-md bg-gray-900 px-2 py-1 text-xs text-white shadow-lifted pointer-events-none">
-                  {r.label}: {r.value.toLocaleString('en-IN')} employee{r.value === 1 ? '' : 's'} ({pct}%)
+                  {r.label}: {r.value.toLocaleString('en-IN')} {unit}{r.value === 1 ? '' : 's'} ({pct}%)
                 </span>
               )}
             </>

@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { COOKIE_NAME } from '@/lib/auth';
 import { verifySessionEdge } from '@/lib/auth-edge';
-import { canManageInvoices } from '@/lib/roles';
+import { canManageInvoices, canViewInvoices } from '@/lib/roles';
 
 // Pages a logged-out visitor may open. Everything else sends them to /login.
 const GUEST_ONLY_PATHS = ['/login', '/register', '/forgot-password', '/verify-otp'];
@@ -30,8 +30,13 @@ export async function proxy(req: NextRequest) {
     return NextResponse.redirect(new URL(pathname === '/' ? '/dashboard' : '/dashboard/profile', req.url));
   }
 
-  // Invoice managers (accounts) may also open the Uploads page (old /dashboard/sheets redirects there).
-  const allowed = canManageInvoices(session.role) ? [...NON_SUPER_ADMIN_PATHS, '/dashboard/uploads', '/dashboard/sheets', '/dashboard/employees'] : NON_SUPER_ADMIN_PATHS;
+  // Invoice viewers may open the Monthly Sales Register; invoice managers (accounts) also the Uploads
+  // page (old /dashboard/sheets redirects there) and the master dashboards.
+  const allowed = [
+    ...NON_SUPER_ADMIN_PATHS,
+    ...(canViewInvoices(session.role) ? ['/dashboard/sales-register'] : []),
+    ...(canManageInvoices(session.role) ? ['/dashboard/uploads', '/dashboard/sheets', '/dashboard/employees', '/dashboard/parts'] : []),
+  ];
   if (session.role !== 'superAdmin' && pathname.startsWith('/dashboard') && !allowed.includes(pathname)) {
     return NextResponse.redirect(new URL('/dashboard', req.url));
   }

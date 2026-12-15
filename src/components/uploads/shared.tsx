@@ -150,6 +150,7 @@ export function summaryRows(u: UploadView): [string, string][] {
             ['Parts', n('parts')],
             ['Eligible parts', n('eligibleParts')],
             ['Not eligible', n('ineligibleParts')],
+            ['Blank amount (₹0)', n('blankAmountParts')],
             ['With list price', n('withListPrice')],
             ['Rows with errors', n('errors')],
           ]
