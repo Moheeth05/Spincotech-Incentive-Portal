@@ -60,7 +60,7 @@ export async function consumeActionOtp(params: { userId: string; target: string;
   if (!user) return { ok: false, status: 401, message: 'Your account was not found. Please log in again.' };
 
   if (!user.actionCodeHash || user.actionTarget !== params.target || !user.actionExpiresAt || user.actionExpiresAt < new Date()) {
-    return { ok: false, status: 400, message: 'The code has expired or was not requested for this sheet. Please send a new code.' };
+    return { ok: false, status: 400, message: 'The code has expired or was not requested for this action. Please send a new code.' };
   }
 
   const clear = () => {

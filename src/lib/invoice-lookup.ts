@@ -1,6 +1,6 @@
 import 'server-only';
 import { REQUIRED_COLUMNS } from './excel-schema';
-import { getMonthSheet, listMonths } from './invoice-store';
+import { getMonthSheet, listMonths } from './sales-data';
 import { documentBaseName } from './invoice-types';
 
 const INVOICE_IDX = REQUIRED_COLUMNS.indexOf('Customer Invoice');

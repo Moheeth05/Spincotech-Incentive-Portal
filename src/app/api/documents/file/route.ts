@@ -4,6 +4,7 @@ import { errorResponse } from '@/lib/api-errors';
 import { deleteDocument, documentExists, documentKey, presignDocumentGet } from '@/lib/invoice-store';
 import { knownInvoices } from '@/lib/invoice-lookup';
 import { documentBaseName } from '@/lib/invoice-types';
+import { audit, userActor } from '@/lib/audit';
 
 async function resolveKey(req: NextRequest) {
   const invoice = req.nextUrl.searchParams.get('invoice')?.trim();
@@ -33,10 +34,11 @@ export async function GET(req: NextRequest) {
 // DELETE /api/documents/file?invoice=INV123 -> removes the PDF (all stored versions) from B2
 export async function DELETE(req: NextRequest) {
   try {
-    requireInvoiceManager(req);
+    const session = requireInvoiceManager(req);
     const key = await resolveKey(req);
     if (!key) return NextResponse.json({ message: 'Unknown invoice.' }, { status: 404 });
     await deleteDocument(key);
+    await audit({ actor: userActor(session), action: 'document.deleted', entityType: 'document', entityId: key, reference: req.nextUrl.searchParams.get('invoice') ?? key });
     return NextResponse.json({ ok: true });
   } catch (err) {
     return errorResponse(err);

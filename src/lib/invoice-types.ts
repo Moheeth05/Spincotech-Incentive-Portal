@@ -18,7 +18,7 @@ export interface ParsedSheet {
   warnings: RowWarning[];
 }
 
-/** excel/<month>/latest.json — which upload is the active sheet for a month. */
+/** The Sales Register upload in use for a month (built from the uploads collection). */
 export interface MonthPointer {
   month: string; // YYYY-MM
   excelKey: string;
@@ -102,16 +102,3 @@ export function documentBaseName(customerInvoice: string): string {
   return customerInvoice.trim().replace(/[\\/:*?"<>|\x00-\x1f]/g, '_');
 }
 
-/** One uploaded workbook (every upload is kept; one per month is the active sheet). */
-export interface SheetUpload {
-  key: string;
-  month: string; // YYYY-MM
-  label: string;
-  fileName: string;
-  uploadedBy: string;
-  uploadedAt: string; // ISO
-  size: number;
-  rowCount: number | null;
-  /** The sheet the dashboard currently uses for this month. */
-  active: boolean;
-}

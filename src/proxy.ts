@@ -30,8 +30,8 @@ export async function proxy(req: NextRequest) {
     return NextResponse.redirect(new URL(pathname === '/' ? '/dashboard' : '/dashboard/profile', req.url));
   }
 
-  // Invoice managers (accounts) may also open the uploaded-sheets page.
-  const allowed = canManageInvoices(session.role) ? [...NON_SUPER_ADMIN_PATHS, '/dashboard/sheets'] : NON_SUPER_ADMIN_PATHS;
+  // Invoice managers (accounts) may also open the Uploads page (old /dashboard/sheets redirects there).
+  const allowed = canManageInvoices(session.role) ? [...NON_SUPER_ADMIN_PATHS, '/dashboard/uploads', '/dashboard/sheets'] : NON_SUPER_ADMIN_PATHS;
   if (session.role !== 'superAdmin' && pathname.startsWith('/dashboard') && !allowed.includes(pathname)) {
     return NextResponse.redirect(new URL('/dashboard', req.url));
   }

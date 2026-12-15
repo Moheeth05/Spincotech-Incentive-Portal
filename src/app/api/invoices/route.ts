@@ -3,7 +3,8 @@ import { requireInvoiceViewer } from '@/lib/auth';
 import { canManageInvoices } from '@/lib/roles';
 import { errorResponse } from '@/lib/api-errors';
 import { FILTER_COLUMNS, MONTH_KEY_RE, REQUIRED_COLUMNS, type FilterColumn } from '@/lib/excel-schema';
-import { getMonthSheet, listDocuments, listMonths } from '@/lib/invoice-store';
+import { listDocuments } from '@/lib/invoice-store';
+import { getMonthSheet, listMonths } from '@/lib/sales-data';
 import { documentBaseName, type InvoiceKpis, type InvoicePageResponse, type InvoiceRowView } from '@/lib/invoice-types';
 
 const col = (name: (typeof REQUIRED_COLUMNS)[number]) => REQUIRED_COLUMNS.indexOf(name);

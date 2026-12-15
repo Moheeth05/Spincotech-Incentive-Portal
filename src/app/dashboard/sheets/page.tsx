@@ -1,5 +1,6 @@
-import SheetsManager from '@/components/invoices/SheetsManager';
+import { redirect } from 'next/navigation';
 
+// The old "Uploaded Sheets" page is now part of Uploads.
 export default function SheetsPage() {
-  return <SheetsManager />;
+  redirect('/dashboard/uploads');
 }

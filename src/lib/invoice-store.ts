@@ -9,33 +9,26 @@ import {
 } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { b2, bucket, DOCUMENTS_PREFIX, EXCEL_PREFIX } from './b2';
-import { MONTH_KEY_RE, monthLabel } from './excel-schema';
-import { documentBaseName, type DocumentInfo, type MonthPointer, type MonthSummary, type ParsedSheet, type SheetUpload } from './invoice-types';
+import { MONTH_KEY_RE } from './excel-schema';
+import { documentBaseName, type DocumentInfo, type ParsedSheet } from './invoice-types';
 
-// B2 layout (all invoice data lives here, none in MongoDB):
-//   excel/latest.json                          -> MonthPointer of the most recent upload overall
-//   excel/<YYYY-MM>/latest.json                -> MonthPointer: the active sheet for that month
-//   excel/<YYYY-MM>/<timestamp>_<name>.xlsx    -> every uploaded workbook (history is kept)
-//   excel/<YYYY-MM>/<timestamp>_<name>.rows.json -> parsed rows for that workbook
-//   documents/<Customer Invoice>.pdf           -> invoice PDFs (metadata: uploadedby, uploadedat)
+// B2 layout:
+//   uploads/<category>/<period>/<uploadId>_<name>.xlsx -> source files (see lib/uploads/pipeline.ts);
+//                                                        their records live in MongoDB
+//   documents/<Customer Invoice>.pdf                    -> invoice PDFs (metadata: uploadedby, uploadedat)
+//   excel/<YYYY-MM>/...                                 -> LEGACY sheet uploads (before the MongoDB pipeline),
+//                                                        imported once by lib/sales-data.ts
 
 export const PUT_URL_TTL_SECONDS = 10 * 60;
 export const GET_URL_TTL_SECONDS = 5 * 60;
-const MONTHS_CACHE_MS = 60_000;
 const DOCS_CACHE_MS = 60_000;
 
 declare global {
-  var _invoiceCache:
-    | {
-        rows: Map<string, ParsedSheet & { search: string[] }>;
-        months: { at: number; value: MonthSummary[] } | null;
-        docs: { at: number; value: Map<string, DocumentInfo> } | null;
-      }
-    | undefined;
+  var _invoiceCache: { docs: { at: number; value: Map<string, DocumentInfo> } | null } | undefined;
 }
 
 function cache() {
-  global._invoiceCache ??= { rows: new Map(), months: null, docs: null };
+  global._invoiceCache ??= { docs: null };
   return global._invoiceCache;
 }
 
@@ -49,106 +42,6 @@ async function getJson<T>(key: string): Promise<T | null> {
     if (e.name === 'NoSuchKey' || e.$metadata?.httpStatusCode === 404) return null;
     throw err;
   }
-}
-
-async function putJson(key: string, value: unknown) {
-  await b2().send(
-    new PutObjectCommand({ Bucket: bucket(), Key: key, Body: JSON.stringify(value), ContentType: 'application/json' })
-  );
-}
-
-function safeFileName(name: string): string {
-  return name.replace(/\.xlsx$/i, '').replace(/[^a-zA-Z0-9._-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 80) || 'sheet';
-}
-
-/** Saves a validated + parsed upload as the new active sheet for `month`. Older uploads stay in the folder. */
-export async function saveMonthUpload(params: {
-  month: string;
-  fileName: string;
-  bytes: Uint8Array;
-  parsed: ParsedSheet;
-  uploadedBy: string;
-}): Promise<MonthPointer> {
-  const { month, fileName, bytes, parsed, uploadedBy } = params;
-  if (!MONTH_KEY_RE.test(month)) throw new Error('Invalid month');
-  const uploadedAt = new Date().toISOString();
-  const stamp = uploadedAt.replace(/[:.]/g, '-');
-  const base = `${EXCEL_PREFIX}${month}/${stamp}_${safeFileName(fileName)}`;
-  const excelKey = `${base}.xlsx`;
-  const rowsKey = `${base}.rows.json`;
-
-  await b2().send(
-    new PutObjectCommand({
-      Bucket: bucket(),
-      Key: excelKey,
-      Body: bytes,
-      ContentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-      Metadata: {
-        uploadedby: uploadedBy,
-        uploadedat: uploadedAt,
-        originalname: encodeURIComponent(fileName),
-        rowcount: String(parsed.rows.length),
-        warningcount: String(parsed.warnings.length),
-      },
-    })
-  );
-  await putJson(rowsKey, parsed);
-
-  const pointer: MonthPointer = {
-    month,
-    excelKey,
-    rowsKey,
-    fileName,
-    uploadedBy,
-    uploadedAt,
-    rowCount: parsed.rows.length,
-    warningCount: parsed.warnings.length,
-  };
-  // Pointers last, so readers never see a pointer to files that aren't there yet.
-  await putJson(`${EXCEL_PREFIX}${month}/latest.json`, pointer);
-  await putJson(`${EXCEL_PREFIX}latest.json`, pointer);
-  cache().months = null;
-  return pointer;
-}
-
-/** Every month that has an active sheet, newest month first. */
-export async function listMonths(): Promise<MonthSummary[]> {
-  const c = cache();
-  if (c.months && Date.now() - c.months.at < MONTHS_CACHE_MS) return c.months.value;
-
-  const prefixes: string[] = [];
-  let token: string | undefined;
-  do {
-    const res = await b2().send(
-      new ListObjectsV2Command({ Bucket: bucket(), Prefix: EXCEL_PREFIX, Delimiter: '/', ContinuationToken: token })
-    );
-    for (const p of res.CommonPrefixes ?? []) if (p.Prefix) prefixes.push(p.Prefix);
-    token = res.IsTruncated ? res.NextContinuationToken : undefined;
-  } while (token);
-
-  const months = prefixes
-    .map((p) => p.slice(EXCEL_PREFIX.length).replace(/\/$/, ''))
-    .filter((m) => MONTH_KEY_RE.test(m))
-    .sort()
-    .reverse();
-  const pointers = await Promise.all(months.map((m) => getJson<MonthPointer>(`${EXCEL_PREFIX}${m}/latest.json`)));
-  const value = pointers.filter((p): p is MonthPointer => !!p).map((p) => ({ ...p, label: monthLabel(p.month) }));
-  c.months = { at: Date.now(), value };
-  return value;
-}
-
-/** The active sheet for a month, with a lowercase search string per row. Cached by rows key (immutable). */
-export async function getMonthSheet(pointer: MonthPointer) {
-  const c = cache();
-  const hit = c.rows.get(pointer.rowsKey);
-  if (hit) return hit;
-  const parsed = await getJson<ParsedSheet>(pointer.rowsKey);
-  if (!parsed) throw new Error(`Parsed rows missing for ${pointer.month}`);
-  const entry = { ...parsed, search: parsed.rows.map((r) => r.map((v) => (v == null ? '' : String(v))).join(' ').toLowerCase()) };
-  // Keep a handful of months in memory.
-  if (c.rows.size >= 6) c.rows.delete(c.rows.keys().next().value!);
-  c.rows.set(pointer.rowsKey, entry);
-  return entry;
 }
 
 /** All uploaded documents, keyed by lowercase base name (without .pdf). */
@@ -246,7 +139,7 @@ export async function deleteDocument(key: string) {
 // ---- Uploaded sheets (history) ------------------------------------------------------------------
 
 /** Permanently removes every stored version of `key` (B2 keeps old versions; a plain delete only hides). */
-async function deleteAllVersions(key: string) {
+export async function deleteAllVersions(key: string) {
   const versions = await b2().send(new ListObjectVersionsCommand({ Bucket: bucket(), Prefix: key }));
   const ids = [...(versions.Versions ?? []), ...(versions.DeleteMarkers ?? [])]
     .filter((v) => v.Key === key && v.VersionId)
@@ -298,95 +191,24 @@ async function sheetMeta(key: string) {
   };
 }
 
-/** Every uploaded workbook, newest month first and newest upload first within a month. */
-export async function listSheetUploads(): Promise<SheetUpload[]> {
-  const [objects, months] = await Promise.all([listSheetKeys(EXCEL_PREFIX), listMonths()]);
-  const active = new Map(months.map((p) => [p.excelKey, p]));
-  const metas = await Promise.all(objects.map((o) => sheetMeta(o.key).catch(() => null)));
-  return objects
-    .map((o, i) => {
-      const month = sheetMonth(o.key)!;
-      const meta = metas[i];
-      const pointer = active.get(o.key);
-      return {
-        key: o.key,
-        month,
-        label: monthLabel(month),
-        fileName: pointer?.fileName ?? meta?.fileName ?? o.key,
-        uploadedBy: pointer?.uploadedBy ?? meta?.uploadedBy ?? '',
-        uploadedAt: pointer?.uploadedAt ?? meta?.uploadedAt ?? o.lastModified ?? '',
-        size: o.size,
-        rowCount: pointer?.rowCount ?? meta?.rowCount ?? null,
-        active: !!pointer,
-      };
-    })
-    .sort((a, b) => b.month.localeCompare(a.month) || b.uploadedAt.localeCompare(a.uploadedAt));
-}
-
-export async function presignSheetGet(key: string, fileName: string) {
-  return getSignedUrl(
-    b2(),
-    new GetObjectCommand({
-      Bucket: bucket(),
-      Key: key,
-      ResponseContentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-      ResponseContentDisposition: `attachment; filename="${fileName.replace(/["\r\n]/g, '')}"`,
-    }),
-    { expiresIn: GET_URL_TTL_SECONDS }
+/** Legacy (pre-MongoDB) sheet uploads still in B2, with which one each month's pointer marked active. */
+export async function listLegacySheets() {
+  const objects = await listSheetKeys(EXCEL_PREFIX);
+  const months = [...new Set(objects.map((o) => sheetMonth(o.key)!))];
+  const pointers = await Promise.all(months.map((m) => getJson<{ excelKey: string }>(`${EXCEL_PREFIX}${m}/latest.json`)));
+  const active = new Set(pointers.filter(Boolean).map((p) => p!.excelKey));
+  return Promise.all(
+    objects.map(async (o) => ({
+      key: o.key,
+      size: o.size,
+      month: sheetMonth(o.key)!,
+      rowsKey: o.key.replace(/\.xlsx$/, '.rows.json'),
+      active: active.has(o.key),
+      meta: await sheetMeta(o.key),
+    }))
   );
 }
 
-/**
- * Permanently deletes an uploaded workbook and its parsed rows. If it was the month's active sheet,
- * the month falls back to its newest remaining upload, or disappears from the dashboard if none is left.
- */
-export async function deleteSheetUpload(key: string): Promise<{ month: string; monthRemoved: boolean }> {
-  const month = sheetMonth(key);
-  if (!month) throw new Error('Invalid sheet key');
-  const monthPrefix = `${EXCEL_PREFIX}${month}/`;
-  const rowsKey = key.replace(/\.xlsx$/, '.rows.json');
-
-  await deleteAllVersions(key);
-  await deleteAllVersions(rowsKey).catch(() => undefined);
-  cache().rows.delete(rowsKey);
-
-  let monthRemoved = false;
-  const pointer = await getJson<MonthPointer>(`${monthPrefix}latest.json`);
-  if (pointer?.excelKey === key) {
-    // Keys start with the upload timestamp, so the last one sorted is the newest.
-    const remaining = (await listSheetKeys(monthPrefix)).map((o) => o.key).sort();
-    const next = remaining.at(-1);
-    if (next) {
-      const meta = await sheetMeta(next);
-      const nextRowsKey = next.replace(/\.xlsx$/, '.rows.json');
-      const parsed = await getJson<ParsedSheet>(nextRowsKey);
-      const replacement: MonthPointer = {
-        month,
-        excelKey: next,
-        rowsKey: nextRowsKey,
-        fileName: meta.fileName,
-        uploadedBy: meta.uploadedBy,
-        uploadedAt: meta.uploadedAt,
-        rowCount: parsed?.rows.length ?? meta.rowCount ?? 0,
-        warningCount: parsed?.warnings.length ?? meta.warningCount ?? 0,
-      };
-      await putJson(`${monthPrefix}latest.json`, replacement);
-    } else {
-      await deleteAllVersions(`${monthPrefix}latest.json`);
-      monthRemoved = true;
-    }
-  }
-
-  // Keep excel/latest.json pointing at the most recent active upload overall.
-  cache().months = null;
-  const months = await listMonths();
-  const newest = months.slice().sort((a, b) => b.uploadedAt.localeCompare(a.uploadedAt))[0];
-  if (newest) {
-    const { label: _label, ...p } = newest;
-    void _label;
-    await putJson(`${EXCEL_PREFIX}latest.json`, p);
-  } else {
-    await deleteAllVersions(`${EXCEL_PREFIX}latest.json`).catch(() => undefined);
-  }
-  return { month, monthRemoved };
+export async function readLegacyRows(rowsKey: string) {
+  return getJson<ParsedSheet>(rowsKey);
 }
