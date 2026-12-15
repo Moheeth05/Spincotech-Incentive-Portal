@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { User } from '@/lib/api';
-import { ROLE_LABELS, type UserRole } from '@/lib/roles';
+import { ROLE_LABELS, USER_ROLES, type UserRole } from '@/lib/roles';
 import { Icon } from '@/components/dashboard/nav';
 import { SkeletonBlock } from '@/components/ui/Skeleton';
 import { ReportingChart } from '@/components/employees/EmployeeViews';
@@ -24,8 +24,9 @@ export default function UsersFlow({ users, activeRole, onPickRole }: { users: Us
   }, [users]);
 
   return (
-    <section className="rounded-2xl border border-gray-200 bg-white shadow-card p-4 sm:p-5 mb-6" aria-label="Users flow">
-      <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+    <section className="rounded-2xl border border-gray-200 bg-white shadow-card p-4 sm:p-5 mt-8" aria-label="Users flow">
+      {users ? <RolePie counts={counts} total={users.length} activeRole={activeRole} onPick={onPickRole} /> : <SkeletonBlock className="h-48 w-full mb-5" />}
+      <div className="flex flex-wrap items-center justify-between gap-3 mb-4 pt-5 border-t border-gray-100">
         <div>
           <h2 className="text-base! font-semibold text-gray-900! m-0! tracking-normal!">Users flow</h2>
           <p className="m-0 text-[13px] text-gray-500">{view === 'roles' ? 'How roles sit in the portal. Click a role to list its users below.' : 'Who reports to whom, for employees with a portal login.'}</p>
@@ -178,6 +179,110 @@ function Notice({ children }: { children: ReactNode }) {
         <path d="M12 8h.01M11 12h1v4h1" />
       </Icon>
       {children}
+    </div>
+  );
+}
+
+// ---- Users by role pie -----------------------------------------------------------------------------
+
+// Each role keeps its own colour (fixed by role, never by rank), so filtering never repaints a slice.
+const ROLE_COLORS: Record<UserRole, string> = {
+  superAdmin: '#257de0',
+  admin: '#6a4ce2',
+  customer: '#ee7fac',
+  sales: '#f47230',
+  accounts: '#00b894',
+  regionalSalesManager: '#f2a600',
+  nationalRegionManager: '#008a17',
+};
+
+function arc(cx: number, cy: number, r: number, ir: number, a0: number, a1: number) {
+  const pt = (rad: number, a: number) => [cx + rad * Math.sin(a), cy - rad * Math.cos(a)];
+  const large = a1 - a0 > Math.PI ? 1 : 0;
+  const [x0, y0] = pt(r, a0);
+  const [x1, y1] = pt(r, a1);
+  const [x2, y2] = pt(ir, a1);
+  const [x3, y3] = pt(ir, a0);
+  return `M${x0} ${y0}A${r} ${r} 0 ${large} 1 ${x1} ${y1}L${x2} ${y2}A${ir} ${ir} 0 ${large} 0 ${x3} ${y3}Z`;
+}
+
+/** Share of accounts per role: a donut with the total in the middle and a legend that doubles as a filter. */
+function RolePie({ counts, total, activeRole, onPick }: { counts: Record<UserRole, number>; total: number; activeRole: string; onPick: (r: string) => void }) {
+  const [hover, setHover] = useState<UserRole | null>(null);
+  const roles = USER_ROLES.filter((r) => (counts[r] ?? 0) > 0);
+  const pct = (n: number) => (total ? Math.round((n / total) * 1000) / 10 : 0);
+
+  let angle = 0;
+  const slices = roles.map((role) => {
+    const n = counts[role];
+    // A sliver still gets a visible minimum so tiny roles can be hovered.
+    const sweep = Math.max((n / (total || 1)) * Math.PI * 2, roles.length > 1 ? 0.04 : 0);
+    const s = { role, n, a0: angle, a1: angle + sweep };
+    angle += sweep;
+    return s;
+  });
+  const scale = angle > 0 ? (Math.PI * 2) / angle : 1;
+  const shown = hover ?? (activeRole !== 'all' ? (activeRole as UserRole) : null);
+
+  return (
+    <div>
+      <h2 className="text-base! font-semibold text-gray-900! m-0! tracking-normal!">Users by role</h2>
+      <p className="m-0 mb-4 text-[13px] text-gray-500">Share of all portal accounts. Click a slice or a role to list its users.</p>
+      <div className="flex flex-col sm:flex-row items-center gap-6">
+        <svg viewBox="0 0 200 200" className="w-44 h-44 shrink-0" role="img" aria-label={`Users by role: ${roles.map((r) => `${ROLE_LABELS[r]} ${counts[r]}`).join(', ')}`}>
+          {total === 0 ? (
+            <circle cx="100" cy="100" r="74" fill="none" stroke="#e5e7eb" strokeWidth="34" />
+          ) : roles.length === 1 ? (
+            <circle cx="100" cy="100" r="74" fill="none" stroke={ROLE_COLORS[roles[0]]} strokeWidth="34" className="cursor-pointer" onClick={() => onPick(activeRole === roles[0] ? 'all' : roles[0])} />
+          ) : (
+            slices.map((sl) => (
+              <path
+                key={sl.role}
+                d={arc(100, 100, 91, 57, sl.a0 * scale, sl.a1 * scale)}
+                fill={ROLE_COLORS[sl.role]}
+                stroke="var(--surface, #fff)"
+                strokeWidth="2"
+                opacity={shown && shown !== sl.role ? 0.35 : 1}
+                className="cursor-pointer transition-opacity"
+                onMouseEnter={() => setHover(sl.role)}
+                onMouseLeave={() => setHover(null)}
+                onClick={() => onPick(activeRole === sl.role ? 'all' : sl.role)}
+              >
+                <title>{`${ROLE_LABELS[sl.role]}: ${sl.n.toLocaleString('en-IN')} (${pct(sl.n)}%)`}</title>
+              </path>
+            ))
+          )}
+          <text x="100" y="96" textAnchor="middle" className="fill-gray-900" style={{ fontSize: 26, fontWeight: 600 }}>
+            {(shown ? counts[shown] ?? 0 : total).toLocaleString('en-IN')}
+          </text>
+          <text x="100" y="118" textAnchor="middle" className="fill-gray-500" style={{ fontSize: 11 }}>
+            {shown ? `${ROLE_LABELS[shown]} · ${pct(counts[shown] ?? 0)}%` : 'accounts'}
+          </text>
+        </svg>
+        <ul className="m-0 p-0 list-none grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1 w-full">
+          {USER_ROLES.map((role) => {
+            const n = counts[role] ?? 0;
+            const active = activeRole === role;
+            return (
+              <li key={role}>
+                <button
+                  type="button"
+                  onClick={() => onPick(active ? 'all' : role)}
+                  onMouseEnter={() => n && setHover(role)}
+                  onMouseLeave={() => setHover(null)}
+                  aria-pressed={active}
+                  className={`w-full flex items-center gap-2.5 rounded-lg px-2 py-1.5 border-0 text-left cursor-pointer transition-colors ${active ? 'bg-orange-50' : 'bg-transparent hover:bg-gray-50'}`}
+                >
+                  <span className="w-2.5 h-2.5 rounded-sm shrink-0" style={{ backgroundColor: n ? ROLE_COLORS[role] : '#d1d5db' }} aria-hidden="true" />
+                  <span className={`flex-1 truncate text-[13px] ${n ? 'text-gray-800' : 'text-gray-400'}`}>{ROLE_LABELS[role]}</span>
+                  <span className={`text-[13px] font-semibold tabular-nums ${n ? 'text-gray-900' : 'text-gray-400'}`}>{n.toLocaleString('en-IN')}</span>
+                  <span className="w-12 text-right text-xs tabular-nums text-gray-500">{pct(n)}%</span>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      </div>
     </div>
   );
 }

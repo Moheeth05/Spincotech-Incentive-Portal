@@ -141,8 +141,6 @@ export default function UsersClient() {
 
       <UsersOverview users={status === 'ready' ? users : status === 'error' ? [] : null} />
 
-      <UsersFlow users={status === 'ready' ? users : status === 'error' ? [] : null} activeRole={filter} onPickRole={handleFilterChange} />
-
       <div id="users-table" className="flex flex-wrap items-center gap-1 p-1 mb-3 rounded-xl bg-gray-100 border border-gray-200 w-fit max-w-full overflow-x-auto" role="tablist" aria-label="Users by role">
         {ROLE_TABS.map((tab) => {
           const active = filter === tab.value;
@@ -302,6 +300,14 @@ export default function UsersClient() {
           </div>
         </div>
       )}
+
+      <UsersFlow users={status === 'ready' ? users : status === 'error' ? [] : null} activeRole={filter}
+        onPickRole={(role) => {
+          handleFilterChange(role);
+          // The chart sits below the table: bring the filtered list into view.
+          document.getElementById('users-table')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }}
+      />
     </PageContainer>
   );
 }
