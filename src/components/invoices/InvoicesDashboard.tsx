@@ -377,11 +377,18 @@ export default function InvoicesDashboard({ scope = 'all' }: { scope?: InvoiceSc
           data.unmatchedRows > 0 && (
             <p className="mb-3 -mt-1 text-[13px] text-gray-500">
               Showing only parts listed in the Part Number Master (v{data.partMaster.version}, {data.partMaster.parts.toLocaleString('en-IN')} parts).{' '}
-              <span className="tabular-nums">{data.unmatchedRows.toLocaleString('en-IN')}</span> row{data.unmatchedRows === 1 ? '' : 's'} with other part numbers are left out —{' '}
-              <Link href="/dashboard/sales-register" className="text-orange-600 hover:underline">
-                see the full Monthly Sales Register
-              </Link>
-              .
+              <span className="tabular-nums">{data.unmatchedRows.toLocaleString('en-IN')}</span> row{data.unmatchedRows === 1 ? '' : 's'} with other part numbers are left out
+              {isSales ? (
+                '.'
+              ) : (
+                <>
+                  {' '}—{' '}
+                  <Link href="/dashboard/sales-register" className="text-orange-600 hover:underline">
+                    see the full Monthly Sales Register
+                  </Link>
+                  .
+                </>
+              )}
             </p>
           )
         ) : (
@@ -393,9 +400,11 @@ export default function InvoicesDashboard({ scope = 'all' }: { scope?: InvoiceSc
                   Go to Uploads
                 </Link>
               )}
-              <Link href="/dashboard/sales-register" className={buttonClasses({ variant: 'secondary', size: 'sm' })}>
-                Monthly Sales Register
-              </Link>
+              {!isSales && (
+                <Link href="/dashboard/sales-register" className={buttonClasses({ variant: 'secondary', size: 'sm' })}>
+                  Monthly Sales Register
+                </Link>
+              )}
             </span>
           </div>
         )

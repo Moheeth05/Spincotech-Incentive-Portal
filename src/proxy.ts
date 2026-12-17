@@ -34,7 +34,8 @@ export async function proxy(req: NextRequest) {
   // page (old /dashboard/sheets redirects there) and the master dashboards.
   const allowed = [
     ...NON_SUPER_ADMIN_PATHS,
-    ...(canViewInvoices(session.role) ? ['/dashboard/sales-register'] : []),
+    // Salespeople work from the Dashboard and My Claims, not the full register.
+    ...(canViewInvoices(session.role) && session.role !== 'sales' ? ['/dashboard/sales-register'] : []),
     ...(session.role === 'sales' ? ['/dashboard/claims'] : []),
     ...(canManageInvoices(session.role) ? ['/dashboard/uploads', '/dashboard/sheets', '/dashboard/employees', '/dashboard/parts'] : []),
   ];

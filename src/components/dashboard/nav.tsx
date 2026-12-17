@@ -81,7 +81,7 @@ const USERS: NavLeaf = { label: 'Users', href: '/dashboard/users', icon: icons.u
 // management. All of it is enforced again in proxy.ts and the API routes.
 export function navForRole(role: UserRole | undefined): NavSection[] {
   const manager = canManageInvoices(role);
-  const overview = [HOME, ...(role === 'sales' ? [CLAIMS] : []), ...(canViewInvoices(role) ? [SALES_REGISTER] : []), ...(manager ? [EMPLOYEES, PARTS] : [])];
+  const overview = [HOME, ...(role === 'sales' ? [CLAIMS] : []), ...(canViewInvoices(role) && role !== 'sales' ? [SALES_REGISTER] : []), ...(manager ? [EMPLOYEES, PARTS] : [])];
   const sections: NavSection[] = [{ title: 'Overview', items: overview }];
   if (manager) sections.push({ title: 'Data', items: [UPLOADS] });
   if (role === 'superAdmin') sections.push({ title: 'Management', items: [USERS] });
