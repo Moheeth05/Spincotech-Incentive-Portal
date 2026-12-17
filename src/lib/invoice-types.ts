@@ -65,7 +65,19 @@ export interface PartMasterRef {
 /** 'matched': only rows whose PART NUMBER is in the current Part Number Master. 'all': the whole register. */
 export type InvoiceScope = 'matched' | 'all';
 
+/** Set when the user may only see part of the register (Sales: their own zone). */
+export interface DataRestriction {
+  zones: string[];
+  /** The user's region from the Employee Master, for display. */
+  region: string | null;
+  /** Why nothing can be shown (no employee link / no zone), or null. */
+  reason: string | null;
+}
+
 export interface InvoicePageResponse {
+  restriction: DataRestriction | null;
+  /** Rows of the month this user may see (their zone), before the part-master match and filters. */
+  visibleRows: number;
   scope: InvoiceScope;
   /** Set for the matched scope: the master used, or null when none is ready yet. */
   partMaster: PartMasterRef | null;

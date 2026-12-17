@@ -5,6 +5,7 @@ import { errorResponse } from '@/lib/api-errors';
 import { FILTER_COLUMNS, MONTH_KEY_RE, REQUIRED_COLUMNS, type FilterColumn } from '@/lib/excel-schema';
 import { getMonthSheet, listMonths } from '@/lib/sales-data';
 import { currentPartMasterKeys } from '@/lib/part-master-keys';
+import { dataScopeFor, zoneKey } from '@/lib/data-scope';
 import { partKey } from '@/lib/uploads/context';
 import { type InvoiceScope, type InvoiceKpis, type InvoicePageResponse, type InvoiceRowView } from '@/lib/invoice-types';
 
@@ -12,6 +13,7 @@ const col = (name: (typeof REQUIRED_COLUMNS)[number]) => REQUIRED_COLUMNS.indexO
 const IDX = {
   invoice: col('Customer Invoice'),
   part: col('PART NUMBER'),
+  zone: col('Zone'),
   net: col('NET VALUE'),
   gross: col('GROSS'),
   tax: col('Tax'),
@@ -31,7 +33,8 @@ export async function GET(req: NextRequest) {
     const canManage = canManageInvoices(session.role);
     const scope: InvoiceScope = params.get('scope') === 'matched' ? 'matched' : 'all';
     const master = scope === 'matched' ? await currentPartMasterKeys() : null;
-    const base = { scope, partMaster: master?.ref ?? null, unmatchedRows: 0 };
+    const access = await dataScopeFor(session);
+    const base = { scope, partMaster: master?.ref ?? null, unmatchedRows: 0, restriction: access.restriction, visibleRows: 0 };
 
     const months = await listMonths();
     const requested = params.get('month');
@@ -44,11 +47,16 @@ export async function GET(req: NextRequest) {
     const sheet = await getMonthSheet(pointer);
 
     // Matched scope: only rows whose PART NUMBER is in the current Part Number Master (none if no master yet).
+    // Sales users: only rows of their own zone, before anything else is counted or listed.
     const inScope: number[] = [];
+    let visibleRows = 0;
     for (let i = 0; i < sheet.rows.length; i++) {
-      if (scope === 'all' || (master && master.keys.has(partKey(sheet.rows[i][IDX.part])))) inScope.push(i);
+      const row = sheet.rows[i];
+      if (access.zones && !access.zones.has(zoneKey(row[IDX.zone]))) continue;
+      visibleRows++;
+      if (scope === 'all' || (master && master.keys.has(partKey(row[IDX.part])))) inScope.push(i);
     }
-    const unmatchedRows = sheet.rows.length - inScope.length;
+    const unmatchedRows = visibleRows - inScope.length;
 
     // Filter options come from the whole month, so choosing one filter doesn't hide the others' choices.
     const filterOptions = Object.fromEntries(
@@ -99,6 +107,7 @@ export async function GET(req: NextRequest) {
     const body: InvoicePageResponse = {
       ...base,
       unmatchedRows,
+      visibleRows,
       month: pointer,
       rows,
       total: matched.length,
@@ -106,7 +115,8 @@ export async function GET(req: NextRequest) {
       pageSize,
       kpis,
       filterOptions,
-      warnings: sheet.warnings.slice(0, 500),
+      // Row warnings cover the whole file (every zone): only for users who see everything.
+      warnings: access.zones ? [] : sheet.warnings.slice(0, 500),
       canManage,
     };
     return NextResponse.json(body);

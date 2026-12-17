@@ -29,6 +29,8 @@ const DEFAULT_COLUMNS: readonly ColumnName[] = [
 /** Hidden unless picked in the Columns menu; shown after the defaults, in sheet order. */
 const OPTIONAL_COLUMNS: readonly ColumnName[] = REQUIRED_COLUMNS.filter((c) => !DEFAULT_COLUMNS.includes(c));
 const COLUMNS_KEY = 'invoices.extraColumns';
+/** Sales users: their Zone and Sub-Region lead the table, pinned with Customer Invoice. */
+const SALES_LEAD_COLUMNS: readonly ColumnName[] = ['Zone', 'SubRegion'];
 const delay = (ms: number) => ({ '--delay': `${ms}ms` }) as CSSProperties;
 
 type Filters = { q: string } & Record<FilterColumn, string>;
@@ -97,8 +99,18 @@ const FILTER_LABELS: Record<FilterColumn, string> = {
 const selectCls =
   'h-9 w-full rounded-lg border border-gray-200 bg-white px-3 text-sm text-gray-900 cursor-pointer focus:outline-none focus:border-accent focus:ring-2 focus:ring-accent/20 transition-colors';
 
-// Pinned column: Customer Invoice (first). Fixed width so it stays put while the rest scroll.
-const W0 = 150;
+// Pinned columns: everything up to and including Customer Invoice. Fixed widths so each sits at a known left offset.
+const PIN_WIDTHS: Partial<Record<ColumnName, number>> = { Zone: 90, SubRegion: 140, 'Customer Invoice': 150 };
+const pinsFor = (columns: readonly ColumnName[]) => {
+  const out = new Map<ColumnName, { left: number; width: number }>();
+  let left = 0;
+  for (const c of columns.slice(0, columns.indexOf('Customer Invoice') + 1)) {
+    const width = PIN_WIDTHS[c] ?? 120;
+    out.set(c, { left, width });
+    left += width;
+  }
+  return out;
+};
 // Right edge of the pinned columns: a border plus a soft shadow so scrolled content reads as "underneath".
 const STICKY_EDGE = 'border-r border-r-gray-200 shadow-[6px_0_8px_-6px_rgba(16,24,40,0.12)]';
 
@@ -108,6 +120,7 @@ const HEADER_LABELS: Partial<Record<string, string>> = {
   GROSS: 'Gross',
   'Invoice Document Quantity (Sales Unit of Measure)': 'Quantity',
   'State (Account)': 'State',
+  SubRegion: 'Sub-Region',
   DueDate: 'Due Date',
 };
 
@@ -157,7 +170,14 @@ export default function InvoicesDashboard({ scope = 'all' }: { scope?: InvoiceSc
       /* storage may be unavailable */
     }
   };
-  const columns = useMemo(() => [...DEFAULT_COLUMNS, ...OPTIONAL_COLUMNS.filter((c) => extraColumns.includes(c))], [extraColumns]);
+  // UI layout only: the rows themselves are already limited to the user's zone by the API.
+  const isSales = user?.role === 'sales';
+  const pickable = useMemo(() => OPTIONAL_COLUMNS.filter((c) => !isSales || !SALES_LEAD_COLUMNS.includes(c)), [isSales]);
+  const columns = useMemo(
+    () => [...(isSales ? SALES_LEAD_COLUMNS : []), ...DEFAULT_COLUMNS, ...pickable.filter((c) => extraColumns.includes(c))],
+    [extraColumns, isSales, pickable]
+  );
+  const pins = useMemo(() => pinsFor(columns), [columns]);
 
   const loadMonths = useCallback(async () => {
     const res = await fetch('/api/invoices/months');
@@ -304,17 +324,22 @@ export default function InvoicesDashboard({ scope = 'all' }: { scope?: InvoiceSc
           current ? (
             <>
               {current.label} ·{' '}
+              {data?.restriction?.zones.length ? <>{data.restriction.zones.join(', ')} zone · </> : null}
               {scope === 'matched' && data ? (
                 <>
-                  <span className="tabular-nums">{(current.rowCount - data.unmatchedRows).toLocaleString('en-IN')}</span> of{' '}
-                  <span className="tabular-nums">{current.rowCount.toLocaleString('en-IN')}</span> rows match the Part Number Master · from{' '}
+                  <span className="tabular-nums">{(data.visibleRows - data.unmatchedRows).toLocaleString('en-IN')}</span> of{' '}
+                  <span className="tabular-nums">{data.visibleRows.toLocaleString('en-IN')}</span> rows match the Part Number Master
                 </>
               ) : (
                 <>
-                  <span className="tabular-nums">{current.rowCount.toLocaleString('en-IN')}</span> rows from{' '}
+                  <span className="tabular-nums">{(data ? data.visibleRows : current.rowCount).toLocaleString('en-IN')}</span> rows
                 </>
               )}
-              <span className="text-gray-700 font-medium">{current.fileName}</span>, uploaded {timeAgo(current.uploadedAt)} by {current.uploadedBy}
+              {!data?.restriction && (
+                <>
+                  {' '}· from <span className="text-gray-700 font-medium">{current.fileName}</span>, uploaded {timeAgo(current.uploadedAt)} by {current.uploadedBy}
+                </>
+              )}
             </>
           ) : (
             'Monthly Sales Register sheets.'
@@ -337,7 +362,11 @@ export default function InvoicesDashboard({ scope = 'all' }: { scope?: InvoiceSc
         </div>
       )}
 
-      {scope === 'matched' && data && (
+      {data?.restriction?.reason && (
+        <div className="mb-4 rounded-xl border border-orange-200 bg-orange-50 px-4 py-3 text-sm text-gray-800">{data.restriction.reason}</div>
+      )}
+
+      {scope === 'matched' && data && !data.restriction?.reason && (
         data.partMaster ? (
           data.unmatchedRows > 0 && (
             <p className="mb-3 -mt-1 text-[13px] text-gray-500">
@@ -394,7 +423,8 @@ export default function InvoicesDashboard({ scope = 'all' }: { scope?: InvoiceSc
               className={`${selectCls} pl-10 cursor-text placeholder-gray-400`}
             />
           </label>
-          {FILTER_COLUMNS.map((c) => (
+          {/* Sales users only ever see their own zone, so a zone picker adds nothing for them. */}
+          {FILTER_COLUMNS.filter((c) => !(isSales && c === 'Zone')).map((c) => (
             <label key={c}>
               <span className="sr-only">{c}</span>
               <select value={filters[c]} onChange={(e) => setFilter(c, e.target.value)} className={`${selectCls} ${filters[c] ? 'border-orange-300! bg-orange-50!' : ''}`}>
@@ -409,6 +439,20 @@ export default function InvoicesDashboard({ scope = 'all' }: { scope?: InvoiceSc
           ))}
         </div>
         <div className="flex flex-wrap items-center gap-3 mt-2.5">
+          {data?.restriction && !data.restriction.reason && (
+            <div className="inline-flex items-center gap-2 rounded-full border border-orange-200 bg-orange-50 px-3 py-1 text-[13px] text-orange-800 dark:text-white">
+              <Icon size={14}>
+                <path d="M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11Z" />
+                <circle cx="12" cy="10" r="2.5" />
+              </Icon>
+              Showing sales for your zone: <strong className="font-semibold">{data.restriction.zones.join(', ')}</strong>
+              {data.restriction.region && (
+                <>
+                  {' '}· Region: <strong className="font-semibold">{data.restriction.region}</strong>
+                </>
+              )}
+            </div>
+          )}
           {activeFilterCount > 0 && (
             <button
               type="button"
@@ -423,7 +467,7 @@ export default function InvoicesDashboard({ scope = 'all' }: { scope?: InvoiceSc
             </button>
           )}
           <div className="ml-auto flex items-center gap-3">
-          {current && current.warningCount > 0 && (
+          {current && current.warningCount > 0 && !data?.restriction && (
             <button
               type="button"
               onClick={() => setShowWarnings(true)}
@@ -433,7 +477,7 @@ export default function InvoicesDashboard({ scope = 'all' }: { scope?: InvoiceSc
               {current.warningCount.toLocaleString('en-IN')} row warning{current.warningCount === 1 ? '' : 's'}
             </button>
           )}
-            <ColumnPicker selected={extraColumns} onChange={updateExtraColumns} />
+            <ColumnPicker options={pickable} selected={extraColumns.filter((c) => pickable.includes(c))} onChange={updateExtraColumns} />
           </div>
         </div>
       </div>
@@ -445,14 +489,14 @@ export default function InvoicesDashboard({ scope = 'all' }: { scope?: InvoiceSc
           <table className="w-max min-w-full border-separate border-spacing-0 text-[13px]">
             <thead>
               <tr>
-                {columns.map((c, i) => (
+                {columns.map((c) => (
                   <th
                     key={c}
                     scope="col"
                     title={c}
-                    style={i === 0 ? { left: 0, width: W0, minWidth: W0 } : undefined}
+                    style={pins.has(c) ? { left: pins.get(c)!.left, width: pins.get(c)!.width, minWidth: pins.get(c)!.width } : undefined}
                     className={`sticky top-0 bg-gray-50 px-3 py-2.5 text-left text-[11px] font-semibold uppercase tracking-wider text-gray-500 border-b border-gray-200 whitespace-nowrap ${
-                      i === 0 ? `z-20 ${STICKY_EDGE}` : 'z-10'
+                      pins.has(c) ? `z-20 ${c === 'Customer Invoice' ? STICKY_EDGE : ''}` : 'z-10'
                     } ${AMOUNT.has(c) || NUMERIC.has(c) ? 'text-right' : ''}`}
                   >
                     {HEADER_LABELS[c] ?? c}
@@ -483,6 +527,7 @@ export default function InvoicesDashboard({ scope = 'all' }: { scope?: InvoiceSc
                   striped={idx % 2 === 1}
                   repeatsInvoice={idx > 0 && invoiceOf(data.rows[idx - 1]) === invoiceOf(row) && invoiceOf(row) !== ''}
                   columns={columns}
+                  pins={pins}
                 />
               ))}
             </tbody>
@@ -564,12 +609,14 @@ function InvoiceRow({
   striped,
   repeatsInvoice,
   columns,
+  pins,
 }: {
   row: InvoiceRowView;
   striped: boolean;
   /** Same Customer Invoice as the row above: shown muted so each invoice reads as one group. */
   repeatsInvoice: boolean;
   columns: readonly ColumnName[];
+  pins: Map<ColumnName, { left: number; width: number }>;
 }) {
   // Every cell carries an opaque background so the pinned columns cover what scrolls under them.
   const cellBg = `${striped ? 'bg-gray-50' : 'bg-white'} group-hover:bg-orange-50`;
@@ -585,9 +632,9 @@ function InvoiceRow({
         return (
           <td
             key={c}
-            style={i === 0 ? { left: 0, width: W0, minWidth: W0 } : undefined}
-            className={`px-3 py-2 whitespace-nowrap transition-colors ${rowBorder} ${cellBg} ${i === 0 ? 'sticky z-[5]' : ''} ${
-              i === 0 ? `${STICKY_EDGE} ${repeatsInvoice ? 'text-gray-400' : 'font-semibold text-gray-900'}` : c === 'NET VALUE' ? 'font-semibold text-gray-900' : 'text-gray-700'
+            style={pins.has(c) ? { left: pins.get(c)!.left, width: pins.get(c)!.width, minWidth: pins.get(c)!.width } : undefined}
+            className={`px-3 py-2 whitespace-nowrap transition-colors ${rowBorder} ${cellBg} ${pins.has(c) ? 'sticky z-[5]' : ''} ${
+              c === 'Customer Invoice' ? `${STICKY_EDGE} ${repeatsInvoice ? 'text-gray-400' : 'font-semibold text-gray-900'}` : c === 'NET VALUE' ? 'font-semibold text-gray-900' : 'text-gray-700'
             } ${numeric || DATE.has(c) ? 'tabular-nums' : ''} ${numeric ? 'text-right' : ''} ${long ? 'max-w-[240px] truncate' : ''}`}
             title={long ? String(value ?? '') : undefined}
           >
@@ -605,7 +652,7 @@ function InvoiceRow({
 }
 
 /** "Columns" menu: tick the extra sheet columns to show after the default ones. */
-function ColumnPicker({ selected, onChange }: { selected: ColumnName[]; onChange: (next: ColumnName[]) => void }) {
+function ColumnPicker({ options, selected, onChange }: { options: readonly ColumnName[]; selected: ColumnName[]; onChange: (next: ColumnName[]) => void }) {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
 
@@ -624,7 +671,7 @@ function ColumnPicker({ selected, onChange }: { selected: ColumnName[]; onChange
   }, [open]);
 
   const toggle = (c: ColumnName) =>
-    onChange(selected.includes(c) ? selected.filter((x) => x !== c) : OPTIONAL_COLUMNS.filter((x) => x === c || selected.includes(x)));
+    onChange(selected.includes(c) ? selected.filter((x) => x !== c) : options.filter((x) => x === c || selected.includes(x)));
 
   return (
     <div ref={box} className="relative">
@@ -647,7 +694,7 @@ function ColumnPicker({ selected, onChange }: { selected: ColumnName[]; onChange
           <div className="flex items-center justify-between px-2 py-1.5">
             <span className="text-[11px] font-semibold uppercase tracking-wider text-gray-500">Hidden columns</span>
             <div className="flex gap-3 text-xs">
-              <button type="button" onClick={() => onChange([...OPTIONAL_COLUMNS])} className="bg-transparent border-0 p-0 cursor-pointer text-orange-600 hover:underline">
+              <button type="button" onClick={() => onChange([...options])} className="bg-transparent border-0 p-0 cursor-pointer text-orange-600 hover:underline">
                 Show all
               </button>
               <button type="button" onClick={() => onChange([])} disabled={selected.length === 0} className="bg-transparent border-0 p-0 cursor-pointer text-gray-500 hover:underline disabled:opacity-40 disabled:cursor-default">
@@ -656,7 +703,7 @@ function ColumnPicker({ selected, onChange }: { selected: ColumnName[]; onChange
             </div>
           </div>
           <ul className="m-0 p-0 list-none max-h-72 overflow-y-auto">
-            {OPTIONAL_COLUMNS.map((c) => (
+            {options.map((c) => (
               <li key={c}>
                 <label className="flex items-center gap-2.5 px-2 py-1.5 rounded-md text-[13px] text-gray-700 cursor-pointer hover:bg-gray-50">
                   <input type="checkbox" checked={selected.includes(c)} onChange={() => toggle(c)} className="w-4 h-4 accent-orange-600 cursor-pointer" />
