@@ -8,6 +8,7 @@ import type { UploadIssue } from '@/lib/upload-types';
 import SalesInvoiceLine, { type ISalesInvoiceLine } from '@/models/SalesInvoiceLine';
 import Upload from '@/models/Upload';
 import PartMasterItem from '@/models/PartMasterItem';
+import { getLocationIndex, LocationCleaner } from '@/lib/locations';
 import { MAX_STORED_ISSUES, partKey, ProcessingFailure, type ProcessContext, type ProcessResult } from './context';
 
 type LineField = Exclude<keyof ISalesInvoiceLine, 'uploadId' | 'month' | 'rowNumber' | 'partKey' | 'warnings'>;
@@ -116,6 +117,15 @@ export async function processSalesRegister(ctx: ProcessContext): Promise<Process
     message: `Removed: negative NET VALUE (${x.net})`,
   }));
 
+  // Location names → the Branch/Region/Zone master's spelling (case, spaces, punctuation).
+  const locations = new LocationCleaner(await getLocationIndex());
+  for (const r of sheet.rows) {
+    r[IDX.Zone] = locations.clean('zone', r[IDX.Zone], 'Zone') as CellValue;
+    r[IDX.SubRegion] = locations.clean('subRegion', r[IDX.SubRegion], 'SubRegion') as CellValue;
+    r[IDX.Branch] = locations.clean('branch', r[IDX.Branch], 'Branch') as CellValue;
+  }
+  const locationIssues = locations.issues();
+
   const extra: UploadIssue[] = [];
   const seenRows = new Map<string, number>();
   let duplicateRows = 0;
@@ -179,8 +189,10 @@ export async function processSalesRegister(ctx: ProcessContext): Promise<Process
       netMismatch,
       invoicesInOtherMonths: inOtherMonths.length,
       partsNotInMaster,
+      locationsRespelled: locations.fixed,
+      locationsNotInMaster: locations.unknownCount,
     },
-    issues: [...removedIssues, ...fileIssues, ...warnings].slice(0, MAX_STORED_ISSUES),
-    warningCount: removed.length + warnings.length + inOtherMonths.length,
+    issues: [...locationIssues, ...removedIssues, ...fileIssues, ...warnings].slice(0, MAX_STORED_ISSUES),
+    warningCount: removed.length + warnings.length + inOtherMonths.length + locationIssues.length,
   };
 }

@@ -35,6 +35,7 @@ export async function proxy(req: NextRequest) {
   const allowed = [
     ...NON_SUPER_ADMIN_PATHS,
     ...(canViewInvoices(session.role) ? ['/dashboard/sales-register'] : []),
+    ...(session.role === 'sales' ? ['/dashboard/claims'] : []),
     ...(canManageInvoices(session.role) ? ['/dashboard/uploads', '/dashboard/sheets', '/dashboard/employees', '/dashboard/parts'] : []),
   ];
   if (session.role !== 'superAdmin' && pathname.startsWith('/dashboard') && !allowed.includes(pathname)) {

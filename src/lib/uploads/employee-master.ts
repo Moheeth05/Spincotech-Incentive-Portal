@@ -2,6 +2,7 @@ import 'server-only';
 import type { UploadIssue } from '@/lib/upload-types';
 import EmployeeRecord from '@/models/EmployeeRecord';
 import { MAX_STORED_ISSUES, ProcessingFailure, type ProcessContext, type ProcessResult } from './context';
+import { getLocationIndex, LocationCleaner } from '@/lib/locations';
 import { isXlsx, normalizeHeader, readTable } from './table';
 
 // Employee Master: columns are found by name (case, spaces and punctuation ignored).
@@ -68,6 +69,9 @@ export async function processEmployeeMaster(ctx: ProcessContext): Promise<Proces
   const byCode = new Map<string, Record<string, unknown>>();
   const text = (r: { text: string[] }, f: Field) => (col[f] >= 0 ? r.text[col[f]] || null : null);
 
+  // Location names → the Branch/Region/Zone master's spelling. Location is matched against branch names.
+  const locations = new LocationCleaner(await getLocationIndex());
+
   for (const r of table.rows) {
     const code = text(r, 'code');
     const name = text(r, 'name');
@@ -90,11 +94,11 @@ export async function processEmployeeMaster(ctx: ProcessContext): Promise<Proces
       role: text(r, 'role'),
       email: text(r, 'email')?.toLowerCase() ?? null,
       mobile: text(r, 'mobile'),
-      zone: text(r, 'zone'),
-      region: text(r, 'region'),
-      subRegion: text(r, 'subRegion'),
-      branch: text(r, 'branch'),
-      location: text(r, 'location'),
+      zone: locations.clean('zone', text(r, 'zone'), 'Zone'),
+      region: locations.clean('region', text(r, 'region'), 'Region'),
+      subRegion: locations.clean('subRegion', text(r, 'subRegion'), 'Sub-Region'),
+      branch: locations.clean('branch', text(r, 'branch'), 'Branch'),
+      location: locations.clean('branch', text(r, 'location'), 'Location'),
       status: text(r, 'status'),
       reportingManagerRaw: text(r, 'manager'),
       reportingManagerCode: null as string | null,
@@ -172,8 +176,10 @@ export async function processEmployeeMaster(ctx: ProcessContext): Promise<Proces
       withManager: docs.filter((d) => d.reportingManagerCode).length,
       unresolvedManagers: unresolved,
       reportingLoops: loops,
+      locationsRespelled: locations.fixed,
+      locationsNotInMaster: locations.unknownCount,
     },
-    issues: [...fileIssues, ...warnings].slice(0, MAX_STORED_ISSUES),
-    warningCount: fileIssues.length + warnings.length,
+    issues: [...locations.issues(), ...fileIssues, ...warnings].slice(0, MAX_STORED_ISSUES),
+    warningCount: fileIssues.length + warnings.length + locations.unknownCount,
   };
 }

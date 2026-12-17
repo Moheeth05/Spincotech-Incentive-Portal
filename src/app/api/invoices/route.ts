@@ -6,6 +6,7 @@ import { FILTER_COLUMNS, MONTH_KEY_RE, REQUIRED_COLUMNS, type FilterColumn } fro
 import { getMonthSheet, listMonths } from '@/lib/sales-data';
 import { currentPartMasterKeys } from '@/lib/part-master-keys';
 import { dataScopeFor, zoneKey } from '@/lib/data-scope';
+import { getLocationIndex, locKey, type LocationField } from '@/lib/locations';
 import { partKey } from '@/lib/uploads/context';
 import { type InvoiceScope, type InvoiceKpis, type InvoicePageResponse, type InvoiceRowView } from '@/lib/invoice-types';
 
@@ -20,6 +21,8 @@ const IDX = {
 };
 const FILTER_IDX = Object.fromEntries(FILTER_COLUMNS.map((c) => [c, col(c)])) as Record<FilterColumn, number>;
 const PAGE_SIZES = [25, 50, 100];
+// Filters whose choices come from the Branch/Region/Zone master and match ignoring case and spacing.
+const LOCATION_FILTERS: Partial<Record<FilterColumn, LocationField>> = { Zone: 'zone', SubRegion: 'subRegion', Branch: 'branch' };
 
 const emptyKpis: InvoiceKpis = { netValue: 0, gross: 0, tax: 0, invoiceCount: 0, rowCount: 0 };
 const emptyOptions = Object.fromEntries(FILTER_COLUMNS.map((c) => [c, []])) as unknown as Record<FilterColumn, string[]>;
@@ -59,18 +62,41 @@ export async function GET(req: NextRequest) {
     const unmatchedRows = visibleRows - inScope.length;
 
     // Filter options come from the whole month, so choosing one filter doesn't hide the others' choices.
+    // Zone → Sub-Region → Branch choices come from the location master, in its order, each narrowed
+    // by the level above (and by the user's own zone). Values in the sheet that aren't in the master
+    // are still offered, after the master's.
+    const locations = await getLocationIndex();
+    const pickedZone = locKey(params.get('Zone'));
+    const pickedSub = locKey(params.get('SubRegion'));
+    const masterRows = locations.rows.filter((r) => !access.zones || access.zones.has(zoneKey(r.zone)));
+    const masterChoices: Record<LocationField, string[]> = {
+      zone: [...new Set(masterRows.map((r) => r.zone))],
+      region: [],
+      subRegion: [...new Set(masterRows.filter((r) => !pickedZone || r.zoneKey === pickedZone).map((r) => r.subRegion))],
+      branch: [
+        ...new Set(
+          masterRows.filter((r) => (!pickedZone || r.zoneKey === pickedZone) && (!pickedSub || r.subRegionKey === pickedSub)).map((r) => r.branch)
+        ),
+      ],
+    };
+
     const filterOptions = Object.fromEntries(
       FILTER_COLUMNS.map((c) => {
+        const field = LOCATION_FILTERS[c];
         const values = new Set<string>();
         for (const i of inScope) {
           const v = sheet.rows[i][FILTER_IDX[c]];
-          if (v != null && v !== '') values.add(String(v));
+          if (v == null || v === '') continue;
+          // Location values the master knows are offered through the master list instead.
+          if (field && locations.canonical[field].has(locKey(v))) continue;
+          values.add(String(v));
         }
-        return [c, [...values].sort((a, b) => a.localeCompare(b, 'en-IN', { numeric: true }))];
+        const fromSheet = [...values].sort((a, b) => a.localeCompare(b, 'en-IN', { numeric: true }));
+        return [c, field ? [...masterChoices[field], ...fromSheet] : fromSheet];
       })
     ) as Record<FilterColumn, string[]>;
 
-    const activeFilters = FILTER_COLUMNS.map((c) => [FILTER_IDX[c], params.get(c)] as const).filter(([, v]) => v);
+    const activeFilters = FILTER_COLUMNS.map((c) => [FILTER_IDX[c], params.get(c), !!LOCATION_FILTERS[c]] as const).filter(([, v]) => v);
     const q = (params.get('q') ?? '').trim().toLowerCase();
 
     const warnedRows = new Set(sheet.warnings.map((w) => w.row));
@@ -78,7 +104,7 @@ export async function GET(req: NextRequest) {
     const matched: number[] = [];
     for (const i of inScope) {
       const row = sheet.rows[i];
-      if (activeFilters.some(([idx, v]) => String(row[idx] ?? '') !== v)) continue;
+      if (activeFilters.some(([idx, v, loose]) => (loose ? locKey(row[idx]) !== locKey(v) : String(row[idx] ?? '') !== v))) continue;
       if (q && !sheet.search[i].includes(q)) continue;
       matched.push(i);
     }

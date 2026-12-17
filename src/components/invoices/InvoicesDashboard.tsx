@@ -240,7 +240,13 @@ export default function InvoicesDashboard({ scope = 'all' }: { scope?: InvoiceSc
   };
 
   const setFilter = (key: keyof Filters, value: string) => {
-    setFilters((f) => ({ ...f, [key]: value }));
+    setFilters((f) => {
+      const next = { ...f, [key]: value };
+      // Zone → Sub-Region → Branch narrow each other: a new parent clears the levels below it.
+      if (key === 'Zone') Object.assign(next, { SubRegion: '', Branch: '' });
+      if (key === 'SubRegion') next.Branch = '';
+      return next;
+    });
     setPage(1);
   };
 
