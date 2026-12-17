@@ -479,6 +479,7 @@ export default function InvoicesDashboard({ scope = 'all' }: { scope?: InvoiceSc
               onClick={() => setShowWarnings(true)}
               className="inline-flex items-center gap-1.5 text-sm text-warning bg-transparent border-0 p-0 cursor-pointer hover:underline"
             >
+              
               {ic.warn}
               {current.warningCount.toLocaleString('en-IN')} row warning{current.warningCount === 1 ? '' : 's'}
             </button>
