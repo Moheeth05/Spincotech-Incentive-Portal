@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { getMe, type User } from '@/lib/api';
 import { useAuth } from '@/components/AuthProvider';
 import { roleLabel } from '@/lib/roles';
+import ChangePasswordCard from '@/components/ChangePasswordCard';
 import Card from '@/components/ui/Card';
 import Badge from '@/components/ui/Badge';
 import { buttonClasses } from '@/components/ui/Button';
@@ -81,6 +82,7 @@ export default function ProfileView() {
       )}
 
       {status === 'ready' && user && (
+        <>
         <Card className="overflow-hidden animate-rise">
           <div className="h-24 bg-gradient-to-r from-orange-700 to-orange-500" aria-hidden="true" />
           <div className="px-5 sm:px-6 pb-6">
@@ -115,6 +117,8 @@ export default function ProfileView() {
             </div>
           </div>
         </Card>
+        <ChangePasswordCard />
+        </>
       )}
     </PageContainer>
   );

@@ -95,6 +95,16 @@ export async function resetPassword(email: string, code: string, password: strin
   return res.json() as Promise<{ message: string }>;
 }
 
+export async function changePassword(currentPassword: string, newPassword: string) {
+  const res = await fetch('/api/auth/change-password', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ currentPassword, newPassword }),
+  });
+  if (!res.ok) throw new ApiError(await parseErrorMessage(res, 'Failed to change password'), { status: res.status });
+  return res.json() as Promise<{ message: string }>;
+}
+
 export async function logout() {
   await fetch('/api/auth/logout', { method: 'POST' });
 }
